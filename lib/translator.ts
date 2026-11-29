@@ -43,12 +43,20 @@ export interface TranslationResult {
   detectedLang?: string
 }
 
+export type TranslatePriority = 'realtime' | 'batch'
+
 export interface TranslateOptions {
   /**
    * Each text is a segment-encoded string (see lib/segments.ts): send the
    * markup as-is and return the raw (still encoded) translation.
    */
   segments?: boolean
+  /**
+   * Optional latency/cost routing hint for Imp Credits (`POST /api/v1/translate`).
+   * Omit (or `'realtime'`) for interactive translation; pass `'batch'` for
+   * latency-tolerant background workloads such as file translation.
+   */
+  priority?: TranslatePriority
 }
 
 export interface ProviderCapabilities {
@@ -449,6 +457,7 @@ async function translateImp(
   texts: string[],
   targetLang: string,
   settings: Settings,
+  options: TranslateOptions = {},
 ): Promise<TranslationResult> {
   const imp = settings.imp
   if (!imp?.apiKey) throw new Error('Connect your Imp account in the extension settings')
@@ -464,6 +473,7 @@ async function translateImp(
       to: targetLang,
       from: 'auto',
       texts,
+      ...(options.priority ? { priority: options.priority } : {}),
     }),
   })
 
@@ -523,7 +533,7 @@ export async function translate(
     case 'openai':
       return translateOpenAI(texts, targetLang, settings, options)
     case 'imp':
-      return translateImp(texts, targetLang, settings)
+      return translateImp(texts, targetLang, settings, options)
     default:
       throw new Error(`Unknown provider: ${settings.provider}`)
   }

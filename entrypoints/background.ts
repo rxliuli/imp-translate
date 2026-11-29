@@ -371,12 +371,14 @@ export default defineBackground(() => {
     const t = debugTime(`bg:translateBatch(lang=${data.targetLang}, n=${data.texts.length})`)
     const settings = await getSettings()
     const { maxBatchSize, maxBatchChars } = BATCH_PARAMS[settings.provider]
+    const priority = data.priority ?? 'batch'
     const results = await translateBatchTexts(data.texts, data.targetLang, {
       maxBatchSize,
       maxBatchChars,
       getCached,
       setCached,
-      translate: async (texts, lang) => (await translate(texts, lang, settings)).texts,
+      translate: async (texts, lang) =>
+        (await translate(texts, lang, settings, { priority })).texts,
     })
     evictOldEntries()
     t('done')

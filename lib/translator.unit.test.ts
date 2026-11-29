@@ -563,6 +563,19 @@ describe('Imp Credits translate', () => {
     expect(headers.Authorization).toBe('Bearer imp-key')
   })
 
+  it('forwards optional priority when provided', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue(mockImpResponse(['你好']))
+
+    const { translate } = await import('./translator')
+    const result = await translate(['Hello'], 'zh', impSettings, { priority: 'batch' })
+
+    expect(result.texts).toEqual(['你好'])
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body).toEqual({ to: 'zh', from: 'auto', texts: ['Hello'], priority: 'batch' })
+  })
+
   it('throws when the Imp api key is missing', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

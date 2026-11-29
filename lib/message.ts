@@ -1,6 +1,7 @@
 import { defineExtensionMessaging } from '@webext-core/messaging'
 import type { SiteRule } from './rules'
 import type { DisplayMode } from './storage'
+import type { TranslatePriority } from './translator'
 
 export interface TranslateRequest {
   text: string
@@ -10,6 +11,7 @@ export interface TranslateRequest {
 export interface TranslateBatchRequest {
   texts: string[]
   targetLang: string
+  priority?: TranslatePriority
 }
 
 // One paragraph split on inline boundaries (e.g. ["Click ", "here", " for

@@ -29,6 +29,7 @@ export default defineContentScript({
       return messager.sendMessage('translateBatch', {
         texts: data.texts,
         targetLang: data.to,
+        priority: data.priority,
       })
     })
   },
