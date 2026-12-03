@@ -2,6 +2,8 @@
 
 An open-source, cross-platform browser extension for full-page web translation. Minimal by design.
 
+Install: [Chrome](https://chromewebstore.google.com/detail/imp-translate-bilingual-a/nmbcckfgobecechfdamananmfnnjbbbd) · [Edge](https://microsoftedge.microsoft.com/addons/detail/imp-translate/fdmigggpfhlaimjhbjfdohbbbcdnepbo) · [Firefox](https://addons.mozilla.org/firefox/addon/imp-translate/) · [Safari](https://apps.apple.com/app/imp-translate/id6764317525)
+
 ## Goals
 
 - Full-page translation, two display modes: bilingual (translation below the original) or replace (original text swapped in place, like Google Translate)
@@ -15,7 +17,7 @@ An open-source, cross-platform browser extension for full-page web translation. 
 - Auto-injected UI (floating buttons, popups on hover, etc.)
 - Word or sentence-level translation (selection, lookup, dictionaries)
 - Input box translation (Discord, Slack, etc.) — see [Input Translator](https://store.rxliuli.com/extensions/input-translator)
-- Video subtitle translation (YouTube, Netflix, etc.) — see [BilingualTube](https://chromewebstore.google.com/detail/bilingualtube/ombapcolopdeailifakdgaijhoncgpgn) for YouTube
+- Video subtitle translation (YouTube, Netflix, etc.) — see [BilingualTube](https://rxliuli.com/project/bilingualtube/) for YouTube
 - Custom translation styling — will never be considered
 - Document translation of any format (Docs, PDF, etc.) — see [Imp Translate Web](https://imp.rxliuli.com/translate/) for text, Markdown, subtitle and EPUB files
 - Proactively maintaining custom rules for every website — the maintainer prioritizes the world's top 50 most-visited sites, while community PRs for any website are welcome
