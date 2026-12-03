@@ -174,6 +174,106 @@ const pages: Record<string, string> = {
   </script>
 </body>
 </html>`,
+  // Simulates Google Calendar's Soy / Incremental DOM agenda list: clicking any
+  // task re-patches the whole [role="main"] subtree in place — reusing every
+  // host element (so data-imp-translated / data-imp-text stay intact) while
+  // elementClose() clears all trailing non-template child nodes (<br>, ' ',
+  // <font class="imp-translate-result">) and Soy htmlToNodes swaps the #text
+  // node of titles containing "&" for a fresh #text with the same source text.
+  // Simultaneously opens a separate [role="dialog"] outside [role="main"].
+  '/incremental-dom': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Incremental DOM Agenda</title></head>
+<body>
+  <header>
+    <div id="header-range">Dec 2026 - Dec 2027</div>
+  </header>
+  <div role="main" id="agenda">
+    <div id="date-1" class="date">Dec, Thu</div>
+    <div id="lunar-1" class="lunar">农历十月 ~ 十一月</div>
+    <div id="allday-1" class="allday">All day</div>
+    <div id="task-1" role="button" class="task">[SEO] 2-week check: store.rxliuli.com GSC &amp; indexing</div>
+    <div id="task-2" role="button" class="task">Review twitter-filter metrics and cache hit rate</div>
+    <div id="look-more-wrap"><button id="look-more-btn"><span id="look-more-label">Look for more</span></button></div>
+  </div>
+  <button id="reset-inplace-text">Reset text in place</button>
+  <div id="dialog-host"></div>
+  <script>
+    (function() {
+      var openCount = 0;
+      function clearTrailing(el) {
+        while (el.childNodes.length > 1) {
+          el.removeChild(el.lastChild);
+        }
+      }
+      function patchAgenda(selectedTitle) {
+        // Reuse every host element (preserving data-imp-* attributes), strip
+        // trailing injected children just like Incremental DOM clearUnvisitedDOM.
+        clearTrailing(document.getElementById('date-1'));
+        clearTrailing(document.getElementById('lunar-1'));
+        clearTrailing(document.getElementById('allday-1'));
+        clearTrailing(document.getElementById('task-2'));
+        clearTrailing(document.getElementById('look-more-label'));
+
+        // Titles with "&" go through Soy htmlToNodes: insert a fresh #text,
+        // remove the old #text, and clear trailing injected nodes.
+        var task1 = document.getElementById('task-1');
+        var oldFirst = task1.firstChild;
+        var fresh = document.createTextNode('[SEO] 2-week check: store.rxliuli.com GSC & indexing');
+        task1.insertBefore(fresh, oldFirst);
+        if (oldFirst) task1.removeChild(oldFirst);
+        while (task1.childNodes.length > 1) {
+          task1.removeChild(task1.lastChild);
+        }
+
+        openCount++;
+        var host = document.getElementById('dialog-host');
+        host.innerHTML =
+          '<div role="dialog" id="task-dialog">' +
+          '<h2 id="dialog-title">' + selectedTitle + '</h2>' +
+          '<p id="dialog-body">Task details view number ' + openCount + ' opened from the agenda list.</p>' +
+          '</div>';
+      }
+      document.getElementById('task-1').addEventListener('click', function() {
+        patchAgenda('First task popup heading');
+      });
+      document.getElementById('task-2').addEventListener('click', function() {
+        patchAgenda('Second task popup heading');
+      });
+      document.getElementById('reset-inplace-text').addEventListener('click', function() {
+        var task2 = document.getElementById('task-2');
+        task2.firstChild.data = 'Review twitter-filter metrics and cache hit rate';
+      });
+    })();
+  </script>
+</body>
+</html>`,
+  // Hostile page that immediately undoes our translation every time we insert
+  // or write it: tests the sliding-window recovery guard so the extension gives
+  // up instead of looping forever.
+  '/incremental-dom-loop': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Incremental DOM Strip Loop</title></head>
+<body>
+  <p id="strip-loop">This paragraph keeps having its translation stripped by a hostile page.</p>
+  <script>
+    (function() {
+      var p = document.getElementById('strip-loop');
+      var original = p.textContent;
+      var obs = new MutationObserver(function() {
+        var stripped = p.querySelectorAll('.imp-translate-result, .imp-translate-br');
+        if (stripped.length > 0) {
+          stripped.forEach(function(n) { n.remove(); });
+        }
+        if (p.firstChild && p.firstChild.nodeType === 3 && p.firstChild.data.indexOf('[翻译]') !== -1) {
+          p.firstChild.data = original;
+        }
+      });
+      obs.observe(p, { childList: true, subtree: true, characterData: true });
+    })();
+  </script>
+</body>
+</html>`,
   '/apple-rejection-br': `<!DOCTYPE html>
 <html lang="en">
 <head><title>Apple Rejection (br-br)</title></head>

@@ -319,7 +319,7 @@ function shouldSkip(el: Element, opts?: ExtractOptions): boolean {
   return false
 }
 
-function isHidden(el: HTMLElement): boolean {
+export function isHidden(el: HTMLElement): boolean {
   if (el.checkVisibility && !el.checkVisibility()) return true
   if (el.offsetWidth <= 1 || el.offsetHeight <= 1) return true
   return getComputedStyle(el).visibility === 'hidden'

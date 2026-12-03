@@ -6,6 +6,7 @@ import {
   clearTranslations,
   markTranslated,
   getVisibleBlocks,
+  isHidden,
   type TranslatableBlock,
   type ExtractOptions,
   PROCESSED_ATTR,
@@ -30,6 +31,7 @@ import {
   collectReplaceableTextNodes,
   applyReplacement,
   entriesIntact,
+  replacementsIntact,
   getSourceText,
   markLoading,
   unmarkLoading,
@@ -212,6 +214,35 @@ export default defineUnlistedScript(() => {
   let failures = new WeakMap<Node, { at: number; count: number }>()
   // Owners whose rewrite loop was given up on (warned once).
   let rewriteGaveUp = new WeakSet<Node>()
+  // Last bilingual translation rendered per block element: when a framework
+  // like Google Soy / Incremental DOM strips our injected <font> on re-render
+  // while reusing the host element and its data-imp-translated attribute, we
+  // can re-inject immediately without a loading flash or IPC round-trip.
+  let lastTranslations = new WeakMap<Element, { text: string; translated: string }>()
+  // Marked elements whose .imp-translate-result was seen in removedNodes.
+  const strippedResults = new Set<Element>()
+  // Sliding-window cap on same-text recoveries per owner: stops a hostile page
+  // (e.g. a timer or MutationObserver continuously undoing translations) from
+  // looping, while letting user-triggered re-renders (clicking tasks in Google
+  // Calendar over a session) recover indefinitely.
+  const RECOVER_WINDOW_MS = 5000
+  const MAX_RECOVERS_IN_WINDOW = 5
+  let recoveryTimestamps = new WeakMap<Node, number[]>()
+  let recoveryGaveUp = new WeakSet<Node>()
+
+  function noteRecovery(owner: Node): boolean {
+    const now = Date.now()
+    const recent = (recoveryTimestamps.get(owner) ?? []).filter(
+      (t) => now - t < RECOVER_WINDOW_MS,
+    )
+    if (recent.length >= MAX_RECOVERS_IN_WINDOW) {
+      recoveryTimestamps.set(owner, recent)
+      return false
+    }
+    recent.push(now)
+    recoveryTimestamps.set(owner, recent)
+    return true
+  }
 
   function isBlockProcessed(block: TranslatableBlock): boolean {
     if (block.nodes) return runStates.get(block.nodes[0])?.processed === true
@@ -385,6 +416,13 @@ export default defineUnlistedScript(() => {
         .sendMessage('translate', { text: block.text, targetLang })
         .then((translated) => {
           if (sid !== sessionId || !isTranslating || isStale(block)) return
+          const isNoop = !translated || translated.toLowerCase() === block.text.toLowerCase()
+          if (isNoop) {
+            lastTranslations.delete(block.element)
+            block.element.setAttribute('data-imp-noop', '')
+          } else {
+            lastTranslations.set(block.element, { text: block.text, translated })
+          }
           replaceWithTranslation([block], [translated])
           discardSelfMutations()
         })
@@ -906,6 +944,7 @@ export default defineUnlistedScript(() => {
       const rec = getRewrite(state.nodes[0])
       return !!rec && rewriteIntact(rec)
     }
+    if (state.inserted && !state.inserted.every((n) => n.isConnected)) return false
     const nodes = state.nodes
     if (nodes[0].parentNode !== container) return false
     for (let i = 1; i < nodes.length; i++) {
@@ -920,6 +959,12 @@ export default defineUnlistedScript(() => {
     if (n.nodeType !== Node.ELEMENT_NODE) return false
     const cl = (n as Element).classList
     return cl.contains(RESULT_CLASS) || cl.contains('imp-translate-br')
+  }
+
+  function containsResultNode(n: Node): boolean {
+    if (n.nodeType !== Node.ELEMENT_NODE) return false
+    const el = n as Element
+    return el.classList.contains(RESULT_CLASS) || el.querySelector(`.${RESULT_CLASS}`) !== null
   }
 
   // The virtual run `node` belongs to (the node itself or an ancestor is one
@@ -960,13 +1005,14 @@ export default defineUnlistedScript(() => {
       return
     }
     if (!wrapper) {
-      // A noop block, or a replace-mode block that can no longer be mapped
-      // in place: restore the nodes that still carry our translation, so
-      // the re-extracted block sees only the page's current text, then
-      // translate it from scratch.
+      // A noop block, a stripped block without a cached translation, or a
+      // replace-mode block that can no longer be mapped in place: restore any
+      // nodes that still carry our translation, clear marks, and re-extract.
       restoreReplacements(el)
+      el.querySelectorAll('.imp-translate-br').forEach((n) => n.remove())
       el.removeAttribute(PROCESSED_ATTR)
       el.removeAttribute('data-imp-text')
+      el.removeAttribute('data-imp-noop')
       const newBlocks = extractBlocks(el, extractOpts)
       discardSelfMutations()
       observeBlocks(newBlocks)
@@ -986,6 +1032,9 @@ export default defineUnlistedScript(() => {
       if (sid !== sessionId || !isTranslating) return
       // A newer recheck may have superseded this one while awaiting.
       if (el.getAttribute('data-imp-text') !== newText) return
+      const isNoop = !translated || translated.toLowerCase() === newText.toLowerCase()
+      if (isNoop) lastTranslations.delete(el)
+      else lastTranslations.set(el, { text: newText, translated })
       if (wrapper.parentElement) {
         // Reset to the plain result class: the original request for this
         // element may have been dropped as stale while the wrapper was still
@@ -1003,7 +1052,10 @@ export default defineUnlistedScript(() => {
     recheckTimer = null
     if (!isTranslating) return
     let repositioned = false
+    const toReinject: { block: TranslatableBlock; translated: string }[] = []
     for (const el of pendingRecheck) {
+      const wasStripped = strippedResults.delete(el)
+      if (!el.isConnected) continue
       if (!el.hasAttribute(PROCESSED_ATTR)) continue
       const storedText = el.getAttribute('data-imp-text')
       if (!storedText) continue
@@ -1014,7 +1066,17 @@ export default defineUnlistedScript(() => {
       // A structural rewrite the page changed (our clones, or the detached
       // originals) is redone even when the source text is the same.
       const rewrite = getRewrite(el)
-      if (storedText === currentText && (!rewrite || rewriteIntact(rewrite))) {
+      const rewriteOk = !rewrite || rewriteIntact(rewrite)
+      // In replace mode, a framework (e.g. Incremental DOM htmlToNodes) may
+      // swap a replaced Text node for a fresh one with the exact same source
+      // text or overwrite Text.data back to original.
+      const replaceOk = displayMode !== 'replace' || replacementsIntact(el)
+      // In bilingual mode (or bilingual fallback), frameworks like Google Soy /
+      // Incremental DOM reuse the host element (keeping data-imp-translated)
+      // while deleting our trailing <font class="imp-translate-result"> child.
+      const resultStripped =
+        wasStripped && !el.hasAttribute('data-imp-noop') && !el.querySelector(`.${RESULT_CLASS}`)
+      if (storedText === currentText && rewriteOk && replaceOk && !resultStripped) {
         // Frameworks like YouTube's Polymer ShadyDOM can remove their tracked
         // text node and append a fresh one with the same text after our
         // native-DOM <br>/<font>, leaving the translation before the original.
@@ -1023,13 +1085,80 @@ export default defineUnlistedScript(() => {
         }
         continue
       }
+      if (storedText === currentText && resultStripped) {
+        if (isHidden(el as HTMLElement)) {
+          // Element became hidden while stripped: drop the mark so a later
+          // expand rescans and translates it cleanly.
+          el.querySelectorAll('.imp-translate-br').forEach((n) => n.remove())
+          el.removeAttribute(PROCESSED_ATTR)
+          el.removeAttribute('data-imp-text')
+          el.removeAttribute('data-imp-noop')
+          repositioned = true
+          continue
+        }
+        if (!noteRecovery(el)) {
+          if (!recoveryGaveUp.has(el)) {
+            recoveryGaveUp.add(el)
+            console.warn(
+              `[imp-translate] giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": translation keeps being removed by the page`,
+            )
+          }
+          continue
+        }
+        const cached = lastTranslations.get(el)
+        if (cached && cached.text === currentText) {
+          el.querySelectorAll('.imp-translate-br').forEach((n) => n.remove())
+          toReinject.push({
+            block: { element: el as HTMLElement, text: currentText },
+            translated: cached.translated,
+          })
+          continue
+        }
+        retranslateElement(el, currentText)
+        continue
+      }
+      if (storedText === currentText && !replaceOk) {
+        if (!noteRecovery(el)) {
+          if (!recoveryGaveUp.has(el)) {
+            recoveryGaveUp.add(el)
+            console.warn(
+              `[imp-translate] replace mode: giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": replaced text keeps being reset by the page`,
+            )
+          }
+          restoreReplacements(el)
+          continue
+        }
+        pruneDisconnected()
+        retranslateElement(el, currentText)
+        continue
+      }
       retranslateElement(el, currentText)
+    }
+    if (toReinject.length > 0) {
+      const blocks = toReinject.map((r) => r.block)
+      const translations = toReinject.map((r) => r.translated)
+      injectLoading(blocks)
+      replaceWithTranslation(blocks, translations)
+      repositioned = true
     }
     if (repositioned) discardSelfMutations()
     pendingRecheck.clear()
+    strippedResults.clear()
     for (const state of pendingRunReset) {
       if (runStates.get(state.nodes[0]) !== state) continue
       pendingRunRecheck.delete(state)
+      if (state.inserted && !state.inserted.every((n) => n.isConnected)) {
+        if (!noteRecovery(state.nodes[0])) {
+          if (!recoveryGaveUp.has(state.nodes[0])) {
+            recoveryGaveUp.add(state.nodes[0])
+            console.warn(
+              `[imp-translate] giving up on <${state.container.tagName.toLowerCase()} (run)> "${state.text.slice(0, 40)}": translation keeps being removed by the page`,
+            )
+          }
+          state.inserted = null
+          continue
+        }
+      }
       resetRun(state)
     }
     pendingRunReset.clear()
@@ -1040,7 +1169,21 @@ export default defineUnlistedScript(() => {
         continue
       }
       const currentText = getSourceText(state.nodes, extractOpts.skipSelectors).trim()
-      if (currentText === state.text) continue
+      const replaceOk = replacementsIntact(state.nodes[0])
+      if (currentText === state.text && replaceOk) continue
+      if (currentText === state.text && !replaceOk) {
+        if (!noteRecovery(state.nodes[0])) {
+          if (!recoveryGaveUp.has(state.nodes[0])) {
+            recoveryGaveUp.add(state.nodes[0])
+            console.warn(
+              `[imp-translate] replace mode: giving up on <${state.container.tagName.toLowerCase()} (run)> "${currentText.slice(0, 40)}": replaced text keeps being reset by the page`,
+            )
+          }
+          restoreOwner(state.nodes[0])
+          continue
+        }
+        pruneDisconnected()
+      }
       retranslateRun(state, currentText)
     }
     pendingRunRecheck.clear()
@@ -1072,6 +1215,13 @@ export default defineUnlistedScript(() => {
       const translated = el?.closest(`[${PROCESSED_ATTR}]`)
       if (translated) {
         pendingRecheck.add(translated as Element)
+        if (
+          mutation.type === 'childList' &&
+          mutation.removedNodes.length > 0 &&
+          Array.from(mutation.removedNodes).some(containsResultNode)
+        ) {
+          strippedResults.add(translated as Element)
+        }
       }
       // Virtual runs (replace mode) carry no attribute to find them by.
       let resetContainer: Element | null = null
@@ -1086,10 +1236,21 @@ export default defineUnlistedScript(() => {
           const changed = [...mutation.addedNodes, ...mutation.removedNodes].filter(
             (n) => !isOurInjectedNode(n),
           )
-          if (changed.length > 0) {
-            // Children added/removed in or right next to a run change what
-            // the run is: re-extract it rather than patching its node list.
-            for (const state of runs) {
+          for (const state of runs) {
+            const strippedInserted =
+              state.inserted !== null &&
+              mutation.removedNodes.length > 0 &&
+              Array.from(mutation.removedNodes).some((n) =>
+                state.inserted!.includes(n as HTMLElement),
+              )
+            if (strippedInserted) {
+              pendingRunReset.add(state)
+              resetContainer = target as Element
+              continue
+            }
+            if (changed.length > 0) {
+              // Children added/removed in or right next to a run change what
+              // the run is: re-extract it rather than patching its node list.
               const nodes = liveNodes(state)
               const touches =
                 changed.some((n) => nodes.includes(n)) ||
@@ -1393,6 +1554,7 @@ export default defineUnlistedScript(() => {
     }
     includeFallbackPath = null
     pendingRecheck.clear()
+    strippedResults.clear()
     pendingRunRecheck.clear()
     pendingRunReset.clear()
     runStates = new WeakMap()
@@ -1400,6 +1562,9 @@ export default defineUnlistedScript(() => {
     containerRuns = new WeakMap()
     failures = new WeakMap()
     rewriteGaveUp = new WeakSet()
+    lastTranslations = new WeakMap()
+    recoveryTimestamps = new WeakMap()
+    recoveryGaveUp = new WeakSet()
     resetRewriteCounts()
     document.removeEventListener('toggle', onToggle, { capture: true })
     document.removeEventListener('click', onClick, { capture: true })

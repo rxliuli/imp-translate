@@ -559,3 +559,84 @@ test('replace mode gives up on a block whose page keeps undoing the rewrite', as
   await expect(p).not.toContainText('[翻译]')
   expect(warnings.filter((w) => w.includes('giving up'))).toHaveLength(1)
 })
+
+// Regression: Google Calendar's Soy htmlToNodes replaces #text nodes of titles
+// containing "&" with fresh #text nodes holding the identical original text
+// whenever a task is clicked, while simultaneously opening a dialog whose
+// translation calls pruneDisconnected() before flushRecheck fires.
+test('replace mode recovers when Incremental DOM swaps or resets replaced Text nodes', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  await openPage(page, `${baseURL}/incremental-dom`)
+  await configureMockProvider(page, baseURL)
+  await setDisplayMode(context, 'replace')
+
+  await startTranslation(page)
+
+  const task1 = page.locator('#task-1')
+  const task2 = page.locator('#task-2')
+  await expect(task1).toHaveText(
+    '[翻译] [SEO] 2-week check: store.rxliuli.com GSC & indexing',
+    { timeout: 15000 },
+  )
+  await expect(task2).toHaveText('[翻译] Review twitter-filter metrics and cache hit rate')
+  await expect(page.locator('#lunar-1')).toHaveText('农历十月 ~ 十一月')
+
+  // Clicking #task-1 replaces #task-1's #text with a brand-new untranslated
+  // #text AND mounts #task-dialog (triggering pruneDisconnected() mid-debounce).
+  await page.click('#task-1')
+  await expect(page.locator('#dialog-body')).toContainText(
+    '[翻译] Task details view number 1',
+    { timeout: 15000 },
+  )
+  await expect(task1).toHaveText(
+    '[翻译] [SEO] 2-week check: store.rxliuli.com GSC & indexing',
+    { timeout: 5000 },
+  )
+  await expect(task2).toHaveText('[翻译] Review twitter-filter metrics and cache hit rate')
+
+  // Overwriting Text.data in place back to the original source text also recovers.
+  await page.click('#reset-inplace-text')
+  await expect(task2).toHaveText('[翻译] Review twitter-filter metrics and cache hit rate', {
+    timeout: 5000,
+  })
+
+  await stopTranslation(page)
+  await expect(task1).toHaveText('[SEO] 2-week check: store.rxliuli.com GSC & indexing')
+  await expect(task2).toHaveText('Review twitter-filter metrics and cache hit rate')
+})
+
+test('replace mode gives up when a hostile page continuously resets replaced text', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  const warnings: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning') warnings.push(msg.text())
+  })
+  await openPage(page, `${baseURL}/incremental-dom-loop`)
+  await configureMockProvider(page, baseURL)
+  await setDisplayMode(context, 'replace')
+
+  await startTranslation(page)
+
+  await expect
+    .poll(
+      () =>
+        warnings.find((w) =>
+          w.includes('replaced text keeps being reset by the page'),
+        ),
+      { timeout: 15000 },
+    )
+    .toBeTruthy()
+  await page.waitForTimeout(1000)
+  expect(
+    warnings.filter((w) => w.includes('replaced text keeps being reset by the page')),
+  ).toHaveLength(1)
+  await expect(page.locator('#strip-loop')).toHaveText(
+    'This paragraph keeps having its translation stripped by a hostile page.',
+  )
+})

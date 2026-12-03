@@ -6,6 +6,7 @@ import {
   collectReplaceableTextNodes,
   restoreOwner,
   entriesIntact,
+  replacementsIntact,
   getSourceText,
   LOADING_ATTR,
   markLoading,
@@ -514,6 +515,82 @@ describe('replace mode', () => {
       restoreReplacements(c)
       expect(c.querySelector('em')!.textContent).toBe('text')
       expect(c.textContent).toBe('text herePara graph')
+    })
+  })
+
+  describe('replacementsIntact', () => {
+    it('returns true for untouched owners, intact replacements, and decorator-spaced text', () => {
+      document.body.innerHTML = `<p id="a">As of September 2026</p><p id="b">Untouched</p>`
+      const a = document.getElementById('a')!
+      const b = document.getElementById('b')!
+      expect(replacementsIntact(b)).toBe(true)
+
+      applyReplacement(a, collectReplaceableTextNodes(blockOf(a))!, ['截至 9 月 2026'])
+      expect(replacementsIntact(a)).toBe(true)
+
+      // Spacing decorator (e.g. Pangu) leaves skeleton unchanged -> still intact.
+      ;(a.firstChild as Text).data = '截至  9 月 2026'
+      expect(replacementsIntact(a)).toBe(true)
+    })
+
+    it('returns false when a framework swaps the Text node for a fresh one, even after pruneDisconnected()', () => {
+      document.body.innerHTML = `<div id="task">GSC &amp; indexing</div>`
+      const task = document.getElementById('task')!
+      const oldText = task.firstChild as Text
+      applyReplacement(task, collectReplaceableTextNodes(blockOf(task))!, ['GSC 和索引'])
+      expect(replacementsIntact(task)).toBe(true)
+
+      // Simulate Google Soy / Incremental DOM htmlToNodes replacing the #text node
+      // with a brand-new #text holding the exact same original source text.
+      const freshText = document.createTextNode('GSC & indexing')
+      task.insertBefore(freshText, oldText)
+      task.removeChild(oldText)
+
+      expect(getSourceText(task)).toBe('GSC & indexing')
+      expect(replacementsIntact(task)).toBe(false)
+
+      // A concurrent batch (e.g. translating a newly opened dialog) may call
+      // pruneDisconnected() before flushRecheck runs: replacementsIntact must
+      // still detect that the owner lost its replacements.
+      pruneDisconnected()
+      expect(replacementsIntact(task)).toBe(false)
+
+      // Re-translating the fresh node makes it intact again.
+      applyReplacement(task, collectReplaceableTextNodes(blockOf(task))!, ['GSC 和索引'])
+      expect(replacementsIntact(task)).toBe(true)
+    })
+
+    it('returns false when the page overwrites Text.data back to the original text', () => {
+      document.body.innerHTML = `<p id="p">Review metrics</p>`
+      const p = document.getElementById('p')!
+      applyReplacement(p, collectReplaceableTextNodes(blockOf(p))!, ['审查指标'])
+      expect(replacementsIntact(p)).toBe(true)
+
+      ;(p.firstChild as Text).data = 'Review metrics'
+      expect(getSourceText(p)).toBe('Review metrics')
+      expect(replacementsIntact(p)).toBe(false)
+
+      restoreReplacements(p)
+      expect(replacementsIntact(p)).toBe(true)
+    })
+
+    it('stays accurate after partial rewrite drops one dead node from registry', () => {
+      document.body.innerHTML = `<p id="p">Hello <b>world</b></p>`
+      const p = document.getElementById('p')!
+      const b = p.querySelector('b')!
+      applyReplacement(p, collectReplaceableTextNodes(blockOf(p))!, ['你好 ', '世界'])
+      // Page rewrites only <b> to something that won't need changing on retranslate.
+      ;(b.firstChild as Text).data = '2026'
+      expect(replacementsIntact(p)).toBe(false)
+
+      const entries = collectReplaceableTextNodes(
+        { element: p, text: 'Hello 2026' },
+        undefined,
+        { reuseOwned: true },
+      )!
+      // applyReplacement keeps '2026' unchanged (skipped) while 'Hello ' stays '你好 '.
+      applyReplacement(p, entries, ['你好 ', '2026'])
+      expect(replacementsIntact(p)).toBe(true)
     })
   })
 })

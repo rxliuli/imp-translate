@@ -471,3 +471,104 @@ test('repositions translation after original text when ShadyDOM rewrites text no
     .poll(getOrder, { timeout: 5000 })
     .toEqual({ textIdx: 0, brIdx: 1, fontIdx: 2, brCount: 1 })
 })
+
+// Regression: Google Calendar's Soy / Incremental DOM agenda list re-patches
+// the whole [role="main"] subtree in place when clicking a task — reusing every
+// host element (so data-imp-translated / data-imp-text stay intact) while
+// clearing all trailing non-template child nodes (<br>, ' ', <font>).
+test('recovers bilingual translations stripped by Incremental DOM re-render', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  await page.goto(`${baseURL}/incremental-dom`)
+  await page.waitForLoadState('domcontentloaded')
+
+  await configureMockProvider(page, baseURL)
+  await startTranslation(page)
+
+  const headerResult = page.locator('#header-range .imp-translate-result:not(.imp-translate-loading)')
+  const alldayResult = page.locator('#allday-1 .imp-translate-result:not(.imp-translate-loading)')
+  const task1Result = page.locator('#task-1 .imp-translate-result:not(.imp-translate-loading)')
+  const task2Result = page.locator('#task-2 .imp-translate-result:not(.imp-translate-loading)')
+  const lookMoreResult = page.locator('#look-more-wrap .imp-translate-result:not(.imp-translate-loading)')
+
+  await expect(headerResult).toContainText('[翻译]', { timeout: 15000 })
+  await expect(alldayResult).toContainText('[翻译] All day')
+  await expect(task1Result).toContainText('[翻译] [SEO] 2-week check')
+  await expect(task2Result).toContainText('[翻译] Review twitter-filter')
+  await expect(lookMoreResult).toContainText('[翻译] Look for more')
+  // Chinese text skipped by language detection stays untouched.
+  await expect(page.locator('#lunar-1 .imp-translate-result')).toHaveCount(0)
+
+  const logBefore = (await (await page.request.get(`${baseURL}/mock/log`)).json()).length
+
+  // Click task 1: Incremental DOM strips every injected <br>/<font> inside
+  // #agenda while opening #task-dialog.
+  await page.click('#task-1')
+
+  await expect(
+    page.locator('#dialog-body .imp-translate-result:not(.imp-translate-loading)'),
+  ).toContainText('[翻译] Task details view number 1', { timeout: 15000 })
+  await expect(alldayResult).toContainText('[翻译] All day', { timeout: 5000 })
+  await expect(task1Result).toContainText('[翻译] [SEO] 2-week check', { timeout: 5000 })
+  await expect(task2Result).toContainText('[翻译] Review twitter-filter', { timeout: 5000 })
+  await expect(lookMoreResult).toContainText('[翻译] Look for more', { timeout: 5000 })
+  await expect(page.locator('#lunar-1 .imp-translate-result')).toHaveCount(0)
+  // No duplicate <br> nodes left behind after recovery.
+  await expect(page.locator('#task-1 br.imp-translate-br')).toHaveCount(1)
+
+  // Stripped #agenda blocks must recover from memory without extra translate requests.
+  const logAfterFirst = (await (await page.request.get(`${baseURL}/mock/log`)).json()) as {
+    texts: string[]
+  }[]
+  const agendaTextsReRequested = logAfterFirst
+    .slice(logBefore)
+    .flatMap((entry) => entry.texts)
+    .filter((t) => t.includes('All day') || t.includes('2-week check') || t.includes('twitter-filter'))
+  expect(agendaTextsReRequested).toEqual([])
+
+  // Clicking a second task strips and recovers cleanly again.
+  await page.click('#task-2')
+  await expect(
+    page.locator('#dialog-body .imp-translate-result:not(.imp-translate-loading)'),
+  ).toContainText('[翻译] Task details view number 2', { timeout: 15000 })
+  await expect(task1Result).toContainText('[翻译] [SEO] 2-week check', { timeout: 5000 })
+  await expect(task2Result).toContainText('[翻译] Review twitter-filter', { timeout: 5000 })
+  await expect(alldayResult).toContainText('[翻译] All day', { timeout: 5000 })
+
+  await stopTranslation(page)
+  await expect(page.locator('.imp-translate-result')).toHaveCount(0)
+})
+
+test('gives up when a hostile page continuously strips bilingual translations', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  const warnings: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning') warnings.push(msg.text())
+  })
+  await page.goto(`${baseURL}/incremental-dom-loop`)
+  await page.waitForLoadState('domcontentloaded')
+
+  await configureMockProvider(page, baseURL)
+  await startTranslation(page)
+
+  await expect
+    .poll(
+      () =>
+        warnings.find((w) =>
+          w.includes('translation keeps being removed by the page'),
+        ),
+      { timeout: 15000 },
+    )
+    .toBeTruthy()
+  // Once it gives up, it stops fighting the page and logs only once.
+  await page.waitForTimeout(1000)
+  expect(
+    warnings.filter((w) => w.includes('translation keeps being removed by the page')),
+  ).toHaveLength(1)
+  await expect(page.locator('#strip-loop .imp-translate-result')).toHaveCount(0)
+})

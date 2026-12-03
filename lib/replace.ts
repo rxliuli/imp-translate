@@ -62,6 +62,12 @@ const replaced = new WeakMap<Text, Replacement>()
 // Iterable registry (WeakMap can't be walked) used by restore; covers shadow
 // roots naturally since it holds the owner nodes themselves.
 const registry = new Map<Node, Set<Text>>()
+// Owners that have had at least one Text node replaced in place. Kept separate
+// from `registry` because `pruneDisconnected()` drops detached Text nodes (and
+// empties `registry.get(owner)`), whereas `replacementsIntact(owner)` still
+// needs to know that `owner` *used* to hold replacements when a framework
+// swaps its Text nodes out while a concurrent batch prunes `registry`.
+let replacedOwners = new WeakSet<Node>()
 const loading = new Set<HTMLElement>()
 
 // Whether a node still holds our translation. Text decorators on the page
@@ -156,6 +162,9 @@ export function collectReplaceableTextNodes(
     // The page rewrote it since we wrote it; the record is dead.
     if (rec && !holdsTranslation(node, rec)) {
       replaced.delete(node)
+      const ownerNodes = registry.get(rec.owner)
+      ownerNodes?.delete(node)
+      if (ownerNodes?.size === 0) registry.delete(rec.owner)
       debugLog(
         'collect',
         `${describe(node)} was rewritten after we translated it: now` +
@@ -271,7 +280,26 @@ export function applyReplacement(
     owned.add(node)
     written++
   }
+  if (written > 0) replacedOwners.add(owner)
   return written
+}
+
+// True when `owner` has no in-place replacements, or every replaced Text node
+// is still connected and still holds our translation. False when a framework
+// (e.g. Google Soy/Incremental DOM htmlToNodes) swaps a Text node for a fresh
+// one or rewrites Text.data back to the source text — even when getSourceText()
+// matches data-imp-text and even after pruneDisconnected() has dropped the
+// detached Text nodes from `registry`.
+export function replacementsIntact(owner: Node): boolean {
+  if (!replacedOwners.has(owner)) return true
+  const nodes = registry.get(owner)
+  if (!nodes || nodes.size === 0) return false
+  for (const node of nodes) {
+    const rec = replaced.get(node)
+    if (!rec || rec.owner !== owner) return false
+    if (!node.isConnected || !holdsTranslation(node, rec)) return false
+  }
+  return true
 }
 
 // The block's text as the page authored it: Text nodes still holding our
@@ -329,6 +357,11 @@ function containsComposed(root: Node, node: Node): boolean {
 // if the page has written something newer, that value wins.
 export function restoreReplacements(root?: Node) {
   pruneDisconnected()
+  if (!root) {
+    replacedOwners = new WeakSet()
+  } else {
+    replacedOwners.delete(root)
+  }
   for (const [owner, nodes] of registry) {
     // A virtual block's owner (its first node) may have been removed by the
     // page while the rest of the run is still there.
@@ -367,6 +400,7 @@ function restoreNodes(owner: Node, nodes: Set<Text>) {
     replaced.delete(node)
   }
   registry.delete(owner)
+  replacedOwners.delete(owner)
 }
 
 // Restore exactly one block's replacements — for a virtual block, whose
@@ -374,5 +408,6 @@ function restoreNodes(owner: Node, nodes: Set<Text>) {
 export function restoreOwner(owner: Node) {
   const nodes = registry.get(owner)
   if (nodes) restoreNodes(owner, nodes)
+  replacedOwners.delete(owner)
   restoreRewrite(owner)
 }
