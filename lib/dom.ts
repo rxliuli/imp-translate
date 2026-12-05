@@ -273,7 +273,18 @@ function parentThroughShadow(el: Element): Element | null {
   return root instanceof ShadowRoot ? root.host : null
 }
 
+// Sites like LinkedIn set translate="no" on <html> (or <body>) to keep Chrome's
+// built-in translator from wrapping text nodes in <font> and crashing React.
+// Imp Translate is user-triggered and framework-safe, so ignore document-root
+// markers while still respecting local translate="no" / .notranslate subtrees
+// and injected extension containers / shadow hosts.
+function isDocumentRoot(el: Element): boolean {
+  const doc = el.ownerDocument
+  return el === doc?.documentElement || el === doc?.body
+}
+
 export function isNoTranslate(el: Element): boolean {
+  if (isDocumentRoot(el)) return false
   if (el.classList.contains('notranslate')) return true
   const attr = el.getAttribute('translate')
   return attr !== null && attr.toLowerCase() === 'no'
@@ -689,7 +700,9 @@ function isOurInjectedNode(n: Node): boolean {
 // and was extracted (and translated) as a single block. Replaced elements are
 // left out: Tailwind's preflight sets img/svg/video to display:block, which
 // says nothing about paragraph structure.
-const BLOCKIFIED_DISPLAYS = new Set(['block', 'list-item', 'flex', 'grid', 'table', 'flow-root'])
+const BLOCKIFIED_DISPLAYS = new Set([
+  'block', 'list-item', 'flex', 'grid', 'table', 'flow-root', '-webkit-box',
+])
 const NOT_BLOCKIFIABLE_TAGS = new Set(['img', 'input', 'br', 'wbr'])
 // Flex and grid items are blockified by the layout itself (X's inline-flex
 // mention wrapper turns its inner <span> into display:block), which is not a
@@ -736,6 +749,7 @@ function isLeafBlock(el: Element, mode: ButtonMode = 'off'): boolean {
   const tag = el.tagName.toLowerCase()
   if (!LEAF_BLOCK_TAGS.has(tag)) return false
   if (hasBlockChild(el, mode)) return false
+  if (el.querySelector(`[${PROCESSED_ATTR}]`)) return false
   return true
 }
 
@@ -768,6 +782,7 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
 
   function tryExtract(node: Element): boolean {
     if (isHidden(node as HTMLElement)) return false
+    if (node.querySelector(`[${PROCESSED_ATTR}]`)) return false
     const includes = activeIncludeSelectors(opts)
     if (includes) {
       const inside = includes.some((s) => closestThroughShadow(node, s))
@@ -923,6 +938,13 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
       // Our own bilingual results (and their <br>) can sit right after a
       // virtual run in the same parent; they are never part of a run.
       if (isOurInjectedNode(child)) continue
+      // An inline child already marked translated (e.g. a previous wrap or
+      // individually translated hashtag/link spans) must terminate the run so
+      // a rescan never re-wraps already-translated siblings into a new <font>.
+      if (child.nodeType === Node.ELEMENT_NODE && (child as Element).hasAttribute(PROCESSED_ATTR)) {
+        flush()
+        continue
+      }
       if (isInlineish(child, mode)) {
         run.push(child)
       } else if (child.nodeType === Node.ELEMENT_NODE) {

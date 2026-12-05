@@ -1817,13 +1817,32 @@ describe('extractBlocks with translateChrome', () => {
       expect(extractBlocks(document.getElementById('upper')!)).toEqual([])
     })
 
-    it('skips entire body when html root has translate="no"', () => {
-      document.body.innerHTML = '<p>Hello world</p>'
+    it('ignores translate="no" and .notranslate on html and body roots while still skipping local subtrees', () => {
+      document.body.innerHTML = `
+        <p id="post">Hello world</p>
+        <div translate="no"><p id="local-skip">Video player controls</p></div>
+      `
+      const extHost = document.createElement('div')
+      extHost.setAttribute('translate', 'no')
+      const extShadow = extHost.attachShadow({ mode: 'open' })
+      extShadow.innerHTML = '<div id="ext-inner"><p>Extension overlay</p></div>'
+      document.documentElement.appendChild(extHost)
+
       document.documentElement.setAttribute('translate', 'no')
+      document.documentElement.classList.add('notranslate')
+      document.body.setAttribute('translate', 'no')
+      document.body.classList.add('notranslate')
       try {
-        expect(extractBlocks(document.body)).toEqual([])
+        expect(extractBlocks(document.body).map((b) => b.text)).toEqual(['Hello world'])
+        expect(extractBlocks(document.getElementById('post')!).map((b) => b.text)).toEqual(['Hello world'])
+        expect(extractBlocks(document.getElementById('local-skip')!)).toEqual([])
+        expect(extractBlocks(extShadow.getElementById('ext-inner')!)).toEqual([])
       } finally {
         document.documentElement.removeAttribute('translate')
+        document.documentElement.classList.remove('notranslate')
+        document.body.removeAttribute('translate')
+        document.body.classList.remove('notranslate')
+        extHost.remove()
       }
     })
 
@@ -1831,6 +1850,58 @@ describe('extractBlocks with translateChrome', () => {
       document.body.innerHTML = '<pre><span id="code-line">const message = "hello world"</span></pre>'
       const child = document.getElementById('code-line')!
       expect(extractBlocks(child)).toEqual([])
+    })
+  })
+
+  describe('blockified line-clamp wrappers and rescan safety', () => {
+    it('descends into display:-webkit-box inline wrapper inside a <p> and splits <br><br> paragraphs', () => {
+      document.body.innerHTML = `
+        <p id="outer">
+          <span style="display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">
+            First paragraph.<br><br>Second paragraph.
+          </span>
+        </p>
+      `
+      const blocks = extractBlocks(document.body)
+      expect(blocks.map((b) => b.text)).toEqual(['First paragraph.', 'Second paragraph.'])
+      expect(blocks.every((b) => b.element.id !== 'outer')).toBe(true)
+    })
+
+    it('does not re-extract an outer <p> as one block on rescan after its children were already translated', () => {
+      document.body.innerHTML = `
+        <p id="outer">
+          <span id="inner" style="display: flow-root;">
+            First paragraph.<br><br>Second paragraph.
+          </span>
+        </p>
+      `
+      const firstPass = extractBlocks(document.body)
+      expect(firstPass.map((b) => b.text)).toEqual(['First paragraph.', 'Second paragraph.'])
+      for (const b of firstPass) markTranslated(b.element)
+
+      // Simulate LinkedIn toggling the expandable text box's display after
+      // translations change its layout height.
+      document.getElementById('inner')!.style.display = 'inline'
+      const rescan = extractBlocks(document.body)
+      expect(rescan).toEqual([])
+    })
+
+    it('does not re-wrap already-translated inline siblings on rescan in walkMixed', () => {
+      document.body.innerHTML = `
+        <div id="box">
+          Intro paragraph.<br><br>
+          <span class="tag"><a href="#a">#Robotics</a></span><span> </span><span class="tag"><a href="#b">#Automation</a></span>
+        </div>
+      `
+      const tags = document.querySelectorAll<HTMLElement>('#box span.tag')
+      for (const t of tags) markTranslated(t)
+
+      const blocks = extractBlocks(document.body)
+      expect(blocks.map((b) => b.text)).toEqual(['Intro paragraph.'])
+      // Neither translated tag span was reparented into a new wrapper.
+      for (const t of tags) {
+        expect(t.parentElement?.id).toBe('box')
+      }
     })
   })
 })
