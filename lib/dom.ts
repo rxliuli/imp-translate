@@ -534,9 +534,49 @@ function hasBrBrSeparator(el: Element): boolean {
 // into one flat element whose only structure is literal \n\n inside inline
 // span text — no <p>, no <br>. Detect that shape so the walker can segment
 // per paragraph instead of extracting one giant block.
-function preservesNewlines(el: Element): boolean {
-  const ws = getComputedStyle(el).whiteSpace
-  return ws.startsWith('pre') || ws === 'break-spaces'
+export function preservesNewlines(el: Element): boolean {
+  const style = getComputedStyle(el)
+  const ws = style.whiteSpace
+  if (ws.startsWith('pre') || ws === 'break-spaces') return true
+  const collapse = (style as CSSStyleDeclaration & { whiteSpaceCollapse?: string }).whiteSpaceCollapse
+  return collapse === 'preserve' || collapse === 'preserve-breaks' || collapse === 'break-spaces'
+}
+
+// Whether `\n` characters inside `target` are rendered as real line breaks
+// rather than collapsed as HTML source formatting whitespace.
+export function hasPreservedNewlines(target: Element | Node[]): boolean {
+  if (Array.isArray(target)) {
+    for (const n of target) {
+      if (n.nodeType === Node.TEXT_NODE) {
+        if ((n.textContent ?? '').includes('\n') && n.parentElement && preservesNewlines(n.parentElement)) {
+          return true
+        }
+      } else if (n.nodeType === Node.ELEMENT_NODE && hasPreservedNewlines(n as Element)) {
+        return true
+      }
+    }
+    return false
+  }
+  if (preservesNewlines(target)) return true
+  const doc = target.ownerDocument
+  if (!doc) return false
+  const walker = doc.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    if ((node.textContent ?? '').includes('\n') && node.parentElement && preservesNewlines(node.parentElement)) {
+      return true
+    }
+  }
+  return false
+}
+
+// Collapse HTML-formatting newlines to single spaces when the block does not
+// preserve line breaks, while keeping real newlines intact in pre-wrap /
+// pre-line contexts so translators preserve line structure without splitting
+// ordinary formatted HTML paragraphs mid-sentence.
+export function normalizeTextForTranslation(target: Element | Node[], text: string): string {
+  if (!text.includes('\n') && !text.includes('\r')) return text
+  return hasPreservedNewlines(target) ? text : text.replace(/\s*\n\s*/g, ' ').trim()
 }
 
 // Exported for the content script's recheck path: a translated element whose

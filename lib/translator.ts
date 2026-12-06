@@ -177,9 +177,11 @@ async function bingTranslateOne(text: string, to: string, retried = false): Prom
 }
 
 // Translate a single text longer than the request limit by splitting it on
-// sentence boundaries and rejoining the translated pieces.
+// newline or sentence boundaries and rejoining the translated pieces while
+// preserving original trailing whitespace/newlines between pieces.
 async function bingTranslateLong(text: string, to: string): Promise<string> {
-  const segments = text.match(/[^.!?。！？]*[.!?。！？]+["')\]]*\s*|[^.!?。！？]+$/g) ?? [text]
+  const segments =
+    text.match(/[^\n.!?。！？]*(?:[.!?。！？]+["')\]]*[^\S\n]*|\n+)|[^\n.!?。！？]+$/g) ?? [text]
   const parts: string[] = []
   let current = ''
   for (let seg of segments) {
@@ -200,7 +202,13 @@ async function bingTranslateLong(text: string, to: string): Promise<string> {
   }
   if (current) parts.push(current)
   const translated = await Promise.all(parts.map((p) => bingTranslateOne(p, to)))
-  return translated.join(' ')
+  return translated
+    .map((out, i) => {
+      if (i === translated.length - 1) return out
+      if (/\s$/.test(out)) return out
+      return out + (/\s+$/.exec(parts[i])?.[0] ?? ' ')
+    })
+    .join('')
 }
 
 // Segment requests go out one per paragraph (no packing, see below), so a
@@ -259,15 +267,25 @@ async function translateMicrosoft(
   if (options.segments) {
     return { texts: await Promise.all(texts.map((t) => bingTranslateSegments(t, to))) }
   }
-  // ttranslatev3 takes one text per request, so pack the batch into
+  // ttranslatev3 takes one text per request, so pack single-line texts into
   // newline-joined groups within the request limit (Bing preserves newlines)
-  // and split each result back. Text-internal newlines are flattened so they
-  // cannot break the alignment.
-  const cleaned = texts.map((t) => t.replace(/\s*\n\s*/g, ' ').trim())
+  // and split each result back. Multi-line texts are sent individually so
+  // their internal line breaks survive intact instead of colliding with the
+  // batch delimiter.
+  const cleaned = texts.map((t) => t.replace(/\r\n?/g, '\n').trim())
   const groups: number[][] = []
   let group: number[] = []
   let groupChars = 0
   for (let i = 0; i < cleaned.length; i++) {
+    if (cleaned[i].includes('\n')) {
+      if (group.length > 0) {
+        groups.push(group)
+        group = []
+        groupChars = 0
+      }
+      groups.push([i])
+      continue
+    }
     const len = cleaned[i].length + 1
     if (group.length > 0 && groupChars + len > BING_TEXT_LIMIT) {
       groups.push(group)
@@ -321,13 +339,130 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+const GOOGLE_LINE_TAG_RE =
+  /<i\s+id\s*=\s*["'“”‘’]?(\d+)["'“”‘’]?\s*>((?:(?!<\/?i\b)[\s\S])*?)<\/i\s*>/gi
+
+interface GoogleLinePlan {
+  prefix: string
+  suffix: string
+  separators: string[]
+  tagged: boolean
+}
+
+function stripHtmlTags(text: string): string {
+  return text.replace(/<\/?[a-zA-Z][^>]*>/g, '')
+}
+
+// Google's translateHtml endpoint parses input as HTML, so raw `\n` collapses
+// to a single space. Wrapping each non-blank line in `<i id=N>…</i>` (joined by
+// a space so words across a soft break don't glue together) keeps Google on its
+// full-context inline-HTML path — unlike `<pre>` or `<br>`, which drop leading
+// `>` quotes and collapse short bullet lines — and lets us restore the exact
+// original newline separators after translation.
+function encodeGoogleText(text: string): { html: string; plan: GoogleLinePlan | null } {
+  if (!text.includes('\n') && !text.includes('\r')) {
+    return { html: escapeHtml(text), plan: null }
+  }
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const rawParts = normalized.split(/(\n(?:[^\S\n]*\n)*)/)
+  let prefix = ''
+  const lines: string[] = []
+  const separators: string[] = []
+  let pendingSep = ''
+  for (const part of rawParts) {
+    if (!part) continue
+    if (!part.trim() || part.includes('\n')) {
+      pendingSep += part
+      continue
+    }
+    if (lines.length === 0) {
+      prefix = pendingSep
+    } else {
+      separators.push(pendingSep)
+    }
+    pendingSep = ''
+    lines.push(part)
+  }
+  const suffix = pendingSep
+
+  if (lines.length === 0) {
+    return { html: escapeHtml(text), plan: null }
+  }
+  if (lines.length === 1) {
+    return {
+      html: escapeHtml(lines[0]),
+      plan: { prefix, suffix, separators: [], tagged: false },
+    }
+  }
+  const html = lines.map((line, i) => `<i id=${i}>${escapeHtml(line)}</i>`).join(' ')
+  return {
+    html,
+    plan: { prefix, suffix, separators, tagged: true },
+  }
+}
+
+function decodeGoogleText(translated: string, plan: GoogleLinePlan | null): string {
+  if (!plan) return decodeHTML(translated)
+  if (!plan.tagged) return plan.prefix + decodeHTML(translated) + plan.suffix
+
+  // Extract <i id=N> tags in output (reading) order. Consecutive tags sharing
+  // the same id were split from one source line and stay on the same line.
+  // Non-whitespace text pushed outside tags (e.g. trailing "。" or leading "「")
+  // attaches to the adjacent line, while whitespace-only gaps (the space we
+  // placed between tags) are ignored so lines don't gain trailing spaces.
+  const outLines: string[] = []
+  const outIds: number[] = []
+  let leading = ''
+  let last = 0
+
+  for (const m of translated.matchAll(GOOGLE_LINE_TAG_RE)) {
+    const outside = decodeHTML(stripHtmlTags(translated.slice(last, m.index)))
+    last = m.index + m[0].length
+    const id = Number(m[1])
+    const body = decodeHTML(stripHtmlTags(m[2]))
+
+    if (outLines.length === 0) {
+      if (outside.trim()) leading += outside.trimStart()
+      outLines.push(leading + body)
+      outIds.push(id)
+      leading = ''
+    } else if (outIds[outIds.length - 1] === id) {
+      outLines[outLines.length - 1] += outside + body
+    } else {
+      if (outside.trim()) outLines[outLines.length - 1] += outside.trimEnd()
+      outLines.push(body)
+      outIds.push(id)
+    }
+  }
+
+  const trailing = decodeHTML(stripHtmlTags(translated.slice(last)))
+  if (outLines.length === 0) {
+    return plan.prefix + trailing + plan.suffix
+  }
+  if (trailing.trim()) {
+    outLines[outLines.length - 1] += trailing.trimEnd()
+  }
+
+  const nonEmpty = outLines.filter((l) => l.length > 0)
+  if (nonEmpty.length === 0) {
+    return plan.prefix + plan.suffix
+  }
+
+  let joined = nonEmpty[0]
+  for (let i = 1; i < nonEmpty.length; i++) {
+    joined += (plan.separators[i - 1] ?? '\n') + nonEmpty[i]
+  }
+  return plan.prefix + joined + plan.suffix
+}
+
 async function translateGoogle(
   texts: string[],
   targetLang: string,
   options: TranslateOptions = {},
 ): Promise<TranslationResult> {
   // Segment-encoded texts are already HTML (escaped text inside real tags).
-  const escaped = options.segments ? texts : texts.map(escapeHtml)
+  const encoded = options.segments ? null : texts.map(encodeGoogleText)
+  const payload = options.segments ? texts : encoded!.map((e) => e.html)
   const resp = await fetch(
     'https://translate-pa.googleapis.com/v1/translateHtml',
     {
@@ -336,7 +471,7 @@ async function translateGoogle(
         'Content-Type': 'application/json+protobuf',
         'X-Goog-API-Key': GOOGLE_TRANSLATE_HTML_KEY,
       },
-      body: JSON.stringify([[escaped, 'auto', targetLang], 'te_lib']),
+      body: JSON.stringify([[payload, 'auto', targetLang], 'te_lib']),
     },
   )
 
@@ -347,7 +482,9 @@ async function translateGoogle(
   const detectedLangs = data[1] as string[] | undefined
 
   return {
-    texts: options.segments ? translated : translated.map((t) => decodeHTML(t)),
+    texts: options.segments
+      ? translated
+      : translated.map((t, i) => decodeGoogleText(t, encoded![i].plan)),
     detectedLang: detectedLangs?.[0],
   }
 }

@@ -12,7 +12,12 @@
 // structural rewrite in rewrite.ts (the one exception to the rule), whose
 // records the restore/source-text functions here cover as well.
 
-import { getVisibleTextNodes, getVisibleTextNodesOf, type TranslatableBlock } from './dom'
+import {
+  getVisibleTextNodes,
+  getVisibleTextNodesOf,
+  preservesNewlines as elementPreservesNewlines,
+  type TranslatableBlock,
+} from './dom'
 import { mayClearSegment } from './segments'
 import { debugLog } from './utils'
 import {
@@ -200,12 +205,7 @@ const GLUE_END_RE = /[\p{Script=Latin}\p{N}]$/u
 
 function preservesNewlines(node: Text): boolean {
   const parent = node.parentElement
-  if (!parent) return false
-  const style = getComputedStyle(parent)
-  const ws = style.whiteSpace
-  if (ws === 'pre' || ws === 'pre-wrap' || ws === 'pre-line' || ws === 'break-spaces') return true
-  const collapse = (style as CSSStyleDeclaration & { whiteSpaceCollapse?: string }).whiteSpaceCollapse
-  return collapse === 'preserve' || collapse === 'preserve-breaks' || collapse === 'break-spaces'
+  return parent !== null && elementPreservesNewlines(parent)
 }
 
 // Edge whitespace for a segment-mode write: the translation's own edge

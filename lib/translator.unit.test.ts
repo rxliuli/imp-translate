@@ -1143,3 +1143,137 @@ describe('segment translation', () => {
     expect(sent).toHaveLength(2)
   })
 })
+
+describe('newline preservation in Google and Microsoft translators', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.restoreAllMocks()
+  })
+
+  const googleSettings: Settings = { ...openaiSettings, provider: 'google' }
+
+  it('google: wraps multi-line text in <i id=N> tags and restores exact newline separators', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        [
+          '<i id=0>&gt;Claude Max 20x</i> <i id=1>&gt;每周使用率 8% Fable 0%</i> <i id=2>&gt;醒来</i>',
+          '单行文本',
+        ],
+        ['th', 'en'],
+      ],
+    })
+
+    const { translate } = await import('./translator')
+    const input = ['>Claude Max 20x\n>Weekly usage 8% Fable 0%\n>ตื่น', 'Single line']
+    const result = await translate(input, 'zh', googleSettings)
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body[0][0]).toEqual([
+      '<i id=0>&gt;Claude Max 20x</i> <i id=1>&gt;Weekly usage 8% Fable 0%</i> <i id=2>&gt;ตื่น</i>',
+      'Single line',
+    ])
+    expect(result.texts).toEqual([
+      '>Claude Max 20x\n>每周使用率 8% Fable 0%\n>醒来',
+      '单行文本',
+    ])
+  })
+
+  it('google: preserves blank lines, leading/trailing newlines, outside punctuation, and split ids', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        [
+          '「<i id=0>第一段</i> <i id=0>续</i> <i id=1>第二段</i>。」',
+          '纯文本兜底',
+          '单独一行',
+        ],
+        ['en', 'en', 'en'],
+      ],
+    })
+
+    const { translate } = await import('./translator')
+    const result = await translate(
+      ['First paragraph\n\nSecond paragraph', 'Line A\nLine B', '\nOnly line\n'],
+      'zh',
+      googleSettings,
+    )
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body[0][0]).toEqual([
+      '<i id=0>First paragraph</i> <i id=1>Second paragraph</i>',
+      '<i id=0>Line A</i> <i id=1>Line B</i>',
+      'Only line',
+    ])
+    expect(result.texts).toEqual([
+      '「第一段 续\n\n第二段。」',
+      '纯文本兜底',
+      '\n单独一行\n',
+    ])
+  })
+
+  it('microsoft: translates multi-line texts individually without flattening newlines while still packing single-line neighbors', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const sent: string[] = []
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (url.toString() === 'https://www.bing.com/translator') return mockBingPageResponse()()
+      const text = new URLSearchParams(init?.body as string).get('text')!
+      sent.push(text)
+      return mockBingTranslateResponse(text)
+    })
+
+    const { translate } = await import('./translator')
+    const result = await translate(
+      ['Hello', 'World', '>Line 1\n>Line 2\n>Line 3', 'After 1', 'After 2'],
+      'zh',
+      msSettings,
+    )
+
+    expect(sent).toEqual(['Hello\nWorld', '>Line 1\n>Line 2\n>Line 3', 'After 1\nAfter 2'])
+    expect(result.texts).toEqual([
+      '[翻译] Hello',
+      '[翻译] World',
+      '[翻译] >Line 1\n[翻译] >Line 2\n[翻译] >Line 3',
+      '[翻译] After 1',
+      '[翻译] After 2',
+    ])
+  })
+
+  it('microsoft: preserves newlines when splitting an over-limit multi-line text', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (url.toString() === 'https://www.bing.com/translator') return mockBingPageResponse()()
+      const text = new URLSearchParams(init?.body as string).get('text')!
+      return {
+        ok: true,
+        json: async () => [
+          {
+            translations: [
+              {
+                text: text
+                  .trimEnd()
+                  .split('\n')
+                  .map((l) => `[译]${l}`)
+                  .join('\n'),
+              },
+            ],
+          },
+        ],
+      }
+    })
+
+    const { translate } = await import('./translator')
+    const line = `>${'a'.repeat(300)}`
+    const longMultiline = [line, line, line, line].join('\n') // > 950 chars
+    const result = await translate([longMultiline], 'zh', msSettings)
+
+    expect(result.texts[0].split('\n')).toHaveLength(4)
+    expect(result.texts[0]).toBe([0, 1, 2, 3].map(() => `[译]${line}`).join('\n'))
+  })
+})

@@ -557,6 +557,26 @@ Line one of the closing paragraph.
 Line two stays in the same block.</span></div>
 </body>
 </html>`,
+  '/x-multiline': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Multi-line Tweet</title></head>
+<body style="width: 390px; font: 17px/24px system-ui, sans-serif;">
+<div id="tweet" style="white-space: pre-wrap"><span>&gt;Claude Max 20x
+&gt;Weekly usage 8% Fable 0%
+&gt;Ask it to review code before bed
+&gt;Wake up
+&gt;Weekly usage 61% Fable 77%
+&gt;Ask what it did
+&gt;Just reviewed code</span></div>
+<div id="short-multiline" style="white-space: pre-wrap"><span>&gt;Wake up
+&gt;Code
+&gt;Sleep</span></div>
+<p id="formatted-html">
+  This ordinary paragraph wraps
+  across two lines in source HTML.
+</p>
+</body>
+</html>`,
   // AO3's two inline-item shapes: a tag list (<ul class="commas">,
   // li { display: inline }, the separators are CSS ::after content so there is
   // no text between the items) and the work action bar (<ul class="actions">,

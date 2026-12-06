@@ -107,3 +107,44 @@ test('"Show more" on a tweet translated as one block re-segments it per paragrap
   const tweetText = await page.locator('#tweet').textContent()
   expect(tweetText).not.toContain('https://t.co/xyz')
 })
+
+// Single-newline pre-wrap posts (e.g. X greentext lists) stay one block and
+// must preserve every line break through translation — both in the translated
+// text and in rendered layout — while ordinary HTML formatting newlines in a
+// white-space:normal <p> collapse before reaching the translator.
+test('multi-line pre-wrap tweet preserves line breaks and separates short multi-line blocks with <br>', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${baseURL}/x-multiline`)
+  await page.waitForLoadState('domcontentloaded')
+
+  await configureMockProvider(page, baseURL)
+  await startTranslation(page)
+
+  const done = '.imp-translate-result:not(.imp-translate-loading)'
+  await expect(page.locator(`#tweet ${done}`)).toHaveCount(1, { timeout: 15000 })
+  await expect(page.locator(`#short-multiline ${done}`)).toHaveCount(1, { timeout: 15000 })
+  await expect(page.locator(`#formatted-html ${done}`)).toHaveCount(1, { timeout: 15000 })
+
+  const tweetResult = page.locator(`#tweet ${done}`)
+  const tweetText = await tweetResult.textContent()
+  expect(tweetText?.split('\n')).toHaveLength(7)
+  // Rendered box must span at least 7 lines (7 * 24px = 168px), proving the
+  // line breaks actually lay out on separate lines rather than collapsing.
+  const tweetHeight = await tweetResult.evaluate((el) => el.getBoundingClientRect().height)
+  expect(tweetHeight).toBeGreaterThanOrEqual(7 * 20)
+
+  // Short (<= 40 char) multi-line pre-wrap block still gets a <br> separator.
+  await expect(page.locator('#short-multiline br.imp-translate-br')).toHaveCount(1)
+  const shortText = await page.locator(`#short-multiline ${done}`).textContent()
+  expect(shortText?.split('\n')).toHaveLength(3)
+
+  // Ordinary white-space:normal <p> collapses source-formatting newlines before
+  // translation so translators never split a wrapped sentence mid-line.
+  const normalText = await page.locator(`#formatted-html ${done}`).textContent()
+  expect(normalText).not.toContain('\n')
+  expect(normalText).toBe('[翻译] This ordinary paragraph wraps across two lines in source HTML.')
+})

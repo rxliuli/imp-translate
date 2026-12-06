@@ -1,5 +1,12 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { extractBlocks, clearTranslations, getVisibleBlocks, markTranslated, PROCESSED_ATTR } from './dom'
+import {
+  extractBlocks,
+  clearTranslations,
+  getVisibleBlocks,
+  markTranslated,
+  normalizeTextForTranslation,
+  PROCESSED_ATTR,
+} from './dom'
 
 describe('extractBlocks', () => {
   beforeEach(() => {
@@ -1902,6 +1909,34 @@ describe('extractBlocks with translateChrome', () => {
       for (const t of tags) {
         expect(t.parentElement?.id).toBe('box')
       }
+    })
+  })
+
+  describe('normalizeTextForTranslation', () => {
+    it('keeps newlines intact inside white-space: pre-wrap and pre-line blocks', () => {
+      document.body.innerHTML = `
+        <div id="pre" style="white-space: pre-wrap"><span>&gt;Line 1\n&gt;Line 2\n&gt;Line 3</span></div>
+        <div id="nested"><span style="white-space: pre-line">Line A\nLine B</span></div>
+      `
+      const pre = document.getElementById('pre')!
+      const nested = document.getElementById('nested')!
+      expect(normalizeTextForTranslation(pre, '>Line 1\n>Line 2\n>Line 3')).toBe(
+        '>Line 1\n>Line 2\n>Line 3',
+      )
+      expect(normalizeTextForTranslation(nested, 'Line A\nLine B')).toBe('Line A\nLine B')
+    })
+
+    it('collapses HTML-formatting newlines to single spaces when white-space does not preserve them', () => {
+      document.body.innerHTML = `
+        <p id="normal">
+          This sentence wraps
+          across two lines in source HTML.
+        </p>
+      `
+      const p = document.getElementById('normal')!
+      expect(
+        normalizeTextForTranslation(p, 'This sentence wraps\n          across two lines in source HTML.'),
+      ).toBe('This sentence wraps across two lines in source HTML.')
     })
   })
 })

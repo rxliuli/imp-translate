@@ -917,4 +917,45 @@ describe('injectRunLoading', () => {
     expect(inserted).toHaveLength(1)
     expect(inserted[0].classList.contains('imp-translate-result')).toBe(true)
   })
+
+  it('short multi-line pre-wrap text gets a <br> instead of an inline space', () => {
+    document.body.innerHTML = `<div id="tweet" style="white-space: pre-wrap"><span>&gt;Wake up\n&gt;Code\n&gt;Sleep</span></div>`
+    const div = document.getElementById('tweet')! as HTMLElement
+    const text = '>Wake up\n>Code\n>Sleep'
+    const blocks: TranslatableBlock[] = [{ element: div, text }]
+
+    injectLoading(blocks)
+    replaceWithTranslation(blocks, ['>醒来\n>写代码\n>睡觉'])
+
+    expect(div.querySelector('br.imp-translate-br')).not.toBeNull()
+    const font = div.querySelector<HTMLElement>('font.imp-translate-result')!
+    expect(font.textContent).toBe('>醒来\n>写代码\n>睡觉')
+    expect(getComputedStyle(font).whiteSpace).toBe('pre-wrap')
+  })
+
+  it('applies white-space: pre-wrap on result when only an inner child preserved newlines', () => {
+    document.body.innerHTML = `<div id="wrap"><span style="white-space: pre-wrap">Line 1\nLine 2</span> <a href="#">@user</a></div>`
+    const div = document.getElementById('wrap')! as HTMLElement
+    const text = 'Line 1\nLine 2 @user'
+    const blocks: TranslatableBlock[] = [{ element: div, text }]
+
+    injectLoading(blocks)
+    replaceWithTranslation(blocks, ['第一行\n第二行 @user'])
+
+    const font = div.querySelector<HTMLElement>('font.imp-translate-result')!
+    expect(getComputedStyle(font).whiteSpace).toBe('pre-wrap')
+    expect(font.textContent).toBe('第一行\n第二行 @user')
+  })
+
+  it('treats whitespace-collapsed match on normal HTML block as noop', () => {
+    document.body.innerHTML = `<p id="p">src\n  code</p>`
+    const p = document.getElementById('p')! as HTMLElement
+    const blocks: TranslatableBlock[] = [{ element: p, text: 'src\n  code' }]
+
+    injectLoading(blocks)
+    replaceWithTranslation(blocks, ['src code'])
+
+    expect(p.querySelector('font.imp-translate-result')).toBeNull()
+    expect(p.hasAttribute('data-imp-noop')).toBe(true)
+  })
 })

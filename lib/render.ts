@@ -5,6 +5,9 @@ import {
   UNCLIP_ATTR,
   UNMAXHEIGHT_ATTR,
   isNoTranslate,
+  preservesNewlines,
+  hasPreservedNewlines,
+  normalizeTextForTranslation,
   type TranslatableBlock,
 } from './dom'
 import { LANGUAGES_SORTED } from './languages'
@@ -248,7 +251,8 @@ export function injectLoading(blocks: TranslatableBlock[]) {
 
     const target = findInjectionPoint(element)
     const ref = findTrailingNonTextRef(target)
-    const isShort = text.length <= SHORT_TEXT_THRESHOLD
+    const isMultiLine = text.includes('\n') && hasPreservedNewlines(element)
+    const isShort = text.length <= SHORT_TEXT_THRESHOLD && !isMultiLine
     const elementOverride = readClipOverride(element)
     const targetOverride = target !== element ? readClipOverride(target) : null
     const needsBr = !isShort && !lastVisibleChildIsBlockLike(target, ref)
@@ -341,7 +345,8 @@ export function injectRunLoading(
   wrapper.className = `${RESULT_CLASS} ${LOADING_CLASS}`
   wrapper.setAttribute('translate', 'no')
   const inserted: HTMLElement[] = []
-  if (text.length <= SHORT_TEXT_THRESHOLD) {
+  const isMultiLine = text.includes('\n') && preservesNewlines(parent)
+  if (text.length <= SHORT_TEXT_THRESHOLD && !isMultiLine) {
     // A separating space without a page-level Text node.
     wrapper.style.marginInlineStart = '0.25em'
   } else {
@@ -381,7 +386,8 @@ export function repositionTranslation(element: HTMLElement, expectedText: string
     prev.parentElement?.removeChild(prev)
   }
 
-  const isShort = expectedText.length <= SHORT_TEXT_THRESHOLD
+  const isMultiLine = expectedText.includes('\n') && hasPreservedNewlines(element)
+  const isShort = expectedText.length <= SHORT_TEXT_THRESHOLD && !isMultiLine
   const ref = findTrailingNonTextRef(correctTarget)
   if (isShort) {
     correctTarget.insertBefore(document.createTextNode(' '), ref)
@@ -401,7 +407,8 @@ export function replaceWithTranslation(blocks: TranslatableBlock[], translations
     const wrapper = element.querySelector(`.${RESULT_CLASS}`)
     if (!wrapper) continue
 
-    if (!translated || translated.toLowerCase() === blocks[i].text.toLowerCase()) {
+    const sourceText = normalizeTextForTranslation(element, blocks[i].text)
+    if (!translated || translated.toLowerCase() === sourceText.toLowerCase()) {
       const prev = wrapper.previousSibling
       if (prev?.nodeType === Node.ELEMENT_NODE && (prev as Element).classList.contains(BR_CLASS)) {
         prev.remove()
@@ -414,6 +421,9 @@ export function replaceWithTranslation(blocks: TranslatableBlock[], translations
     }
 
     wrapper.className = RESULT_CLASS
+    if (translated.includes('\n') && hasPreservedNewlines(element) && !preservesNewlines(wrapper)) {
+      ;(wrapper as HTMLElement).style.whiteSpace = 'pre-wrap'
+    }
     wrapper.textContent = translated
   }
 }

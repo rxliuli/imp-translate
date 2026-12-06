@@ -13,6 +13,9 @@ import {
   RESULT_CLASS,
   needsBlankLineSplit,
   hasNoTranslateAncestor,
+  preservesNewlines,
+  hasPreservedNewlines,
+  normalizeTextForTranslation,
 } from '@/lib/dom'
 import {
   injectLoading,
@@ -412,11 +415,15 @@ export default defineUnlistedScript(() => {
     const t = debugTime(`translateBatch(n=${batch.length})`)
     const sid = sessionId
     for (const block of batch) {
+      const textToTranslate = normalizeTextForTranslation(
+        block.nodes ?? block.element,
+        block.text,
+      )
       messager
-        .sendMessage('translate', { text: block.text, targetLang })
+        .sendMessage('translate', { text: textToTranslate, targetLang })
         .then((translated) => {
           if (sid !== sessionId || !isTranslating || isStale(block)) return
-          const isNoop = !translated || translated.toLowerCase() === block.text.toLowerCase()
+          const isNoop = !translated || translated.toLowerCase() === textToTranslate.toLowerCase()
           if (isNoop) {
             lastTranslations.delete(block.element)
             block.element.setAttribute('data-imp-noop', '')
@@ -483,16 +490,24 @@ export default defineUnlistedScript(() => {
     const sid = sessionId
     const current = () =>
       sid === sessionId && isTranslating && !isStale(block) && state.inserted === inserted
+    const textToTranslate = normalizeTextForTranslation(block.nodes!, block.text)
     messager
-      .sendMessage('translate', { text: block.text, targetLang })
+      .sendMessage('translate', { text: textToTranslate, targetLang })
       .then((translated) => {
         if (!current()) return
-        if (!translated || translated.toLowerCase() === block.text.toLowerCase()) {
+        if (!translated || translated.toLowerCase() === textToTranslate.toLowerCase()) {
           for (const n of inserted) n.remove()
           state.inserted = null
           state.noop = true
         } else {
           wrapper.className = RESULT_CLASS
+          if (
+            translated.includes('\n') &&
+            hasPreservedNewlines(block.nodes!) &&
+            !preservesNewlines(wrapper)
+          ) {
+            wrapper.style.whiteSpace = 'pre-wrap'
+          }
           wrapper.textContent = translated
           failures.delete(blockOwner(block))
         }
@@ -523,7 +538,13 @@ export default defineUnlistedScript(() => {
     let reason: string | null = null
     try {
       if (entries.length === 1) {
-        translations = [await messager.sendMessage('translate', { text: block.text, targetLang })]
+        const textToTranslate = normalizeTextForTranslation(
+          block.nodes ?? block.element,
+          block.text,
+        )
+        translations = [
+          await messager.sendMessage('translate', { text: textToTranslate, targetLang }),
+        ]
       } else {
         const res = await messager.sendMessage('translateSegments', {
           segments: entries.map((e) => e.segment),
@@ -564,7 +585,10 @@ export default defineUnlistedScript(() => {
     }
     const joined = entries.map((e, i) => translations[i]?.trim() || e.source.trim()).join(' ')
     const source = entries.map((e) => e.source.trim()).join(' ')
-    if (!translations.some((tr) => tr.trim()) || joined.toLowerCase() === source.toLowerCase()) {
+    if (
+      !translations.some((tr) => tr.trim()) ||
+      joined.replace(/\s+/g, ' ').toLowerCase() === source.replace(/\s+/g, ' ').toLowerCase()
+    ) {
       // Nothing to show instead of the page's text (drops an older
       // translation on retranslation).
       restoreBlock(block)
@@ -1025,14 +1049,15 @@ export default defineUnlistedScript(() => {
     const filtered = await filterByLanguage([block])
     if (sid !== sessionId || filtered.length === 0) return
     try {
+      const textToTranslate = normalizeTextForTranslation(el, newText)
       const translated = await messager.sendMessage('translate', {
-        text: newText,
+        text: textToTranslate,
         targetLang,
       })
       if (sid !== sessionId || !isTranslating) return
       // A newer recheck may have superseded this one while awaiting.
       if (el.getAttribute('data-imp-text') !== newText) return
-      const isNoop = !translated || translated.toLowerCase() === newText.toLowerCase()
+      const isNoop = !translated || translated.toLowerCase() === textToTranslate.toLowerCase()
       if (isNoop) lastTranslations.delete(el)
       else lastTranslations.set(el, { text: newText, translated })
       if (wrapper.parentElement) {
@@ -1040,6 +1065,9 @@ export default defineUnlistedScript(() => {
         // element may have been dropped as stale while the wrapper was still
         // in its loading state, so the spinner class must be cleared here.
         ;(wrapper as HTMLElement).className = RESULT_CLASS
+        if (translated.includes('\n') && hasPreservedNewlines(el) && !preservesNewlines(wrapper)) {
+          ;(wrapper as HTMLElement).style.whiteSpace = 'pre-wrap'
+        }
         wrapper.textContent = translated
         discardSelfMutations()
       }
