@@ -225,8 +225,8 @@ importers:
         version: 1.4.0
     devDependencies:
       '@extport/wxt':
-        specifier: ^0.0.15
-        version: 0.0.15(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))
+        specifier: ^0.0.19
+        version: 0.0.19(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))
       '@hono/node-server':
         specifier: ^2.1.8
         version: 2.1.8(hono@4.13.18)
@@ -496,8 +496,8 @@ packages:
       react:
         optional: true
 
-  '@extport/wxt@0.0.15':
-    resolution: {integrity: sha512-0A9fQhGjwbxU1BnRI4v6+zrKGe+J+cZEoDMSmktWz/zDNKOYFDnJeTPsO/UdefdgzFhlPGMjaG++gmx+XCREDA==}
+  '@extport/wxt@0.0.19':
+    resolution: {integrity: sha512-o4MBiKkx60BaiHwwNrEsgVj7nmCOb9Ohktygz0poQuImkxs4t+CR3KXQTO93xvF9nSl0YKnHHTyjNZokWmrTlA==}
     engines: {node: '>=18'}
     peerDependencies:
       '@extport/sdk': '>=0.0.5'
@@ -2700,7 +2700,7 @@ snapshots:
     optionalDependencies:
       react: 19.3.1
 
-  '@extport/wxt@0.0.15(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))':
+  '@extport/wxt@0.0.19(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))':
     dependencies:
       wxt: 0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0))
     optionalDependencies:
