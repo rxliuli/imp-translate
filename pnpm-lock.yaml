@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@extport/sdk':
-        specifier: ^0.0.12
-        version: 0.0.12(react@19.3.1)
+        specifier: ^0.0.13
+        version: 0.0.13(react@19.3.1)
       '@rxliuli/imp-credits-sdk':
         specifier: ^0.0.2
         version: 0.0.2
@@ -226,7 +226,7 @@ importers:
     devDependencies:
       '@extport/wxt':
         specifier: ^0.0.19
-        version: 0.0.19(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))
+        version: 0.0.19(@extport/sdk@0.0.13(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))
       '@hono/node-server':
         specifier: ^2.1.8
         version: 2.1.8(hono@4.13.18)
@@ -488,8 +488,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@extport/sdk@0.0.12':
-    resolution: {integrity: sha512-hNx+1UHzzH6mo570iadPoKzHheNSXecRZ7SZFxjYGTVLYn2hlxbNCpHVIbFqCEpI2vVPnA6tKxAk3l+zglU7Ng==}
+  '@extport/sdk@0.0.13':
+    resolution: {integrity: sha512-HmXI5gq0LMVaeNCUK9WnoyC2+wFNF6LXWrNxMhqEFaZAN6PzgynupZ1Aw0XohYPZyqn8R98T6rbvxdRimGuGyg==}
     peerDependencies:
       react: '>=18'
     peerDependenciesMeta:
@@ -2694,17 +2694,17 @@ snapshots:
   '@esbuild/win32-x64@0.27.7':
     optional: true
 
-  '@extport/sdk@0.0.12(react@19.3.1)':
+  '@extport/sdk@0.0.13(react@19.3.1)':
     dependencies:
       idb-keyval: 6.3.0
     optionalDependencies:
       react: 19.3.1
 
-  '@extport/wxt@0.0.19(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))':
+  '@extport/wxt@0.0.19(@extport/sdk@0.0.13(react@19.3.1))(wxt@0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0)))':
     dependencies:
       wxt: 0.21.5(esbuild@0.27.7)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.27.7)(jiti@2.7.0))
     optionalDependencies:
-      '@extport/sdk': 0.0.12(react@19.3.1)
+      '@extport/sdk': 0.0.13(react@19.3.1)
 
   '@floating-ui/core@1.8.0':
     dependencies:
