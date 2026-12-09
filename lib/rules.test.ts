@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import builtinRulesRaw from '@/lib/rules.txt?raw'
+import { extractBlocks } from './dom'
 import {
   parseRules,
   matchRulesForUrl,
@@ -220,6 +221,138 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
     const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/x/followers')
     expect(skipSelectors).toContain('button:not([data-testid="UserCell"])')
     expect(skipSelectors).not.toContain('button')
+  })
+
+  it('every x.com rule is a valid CSS selector', () => {
+    const xRules = builtinRules.filter((r) => r.domain === 'x.com')
+    expect(xRules.length).toBeGreaterThan(0)
+    for (const r of xRules) {
+      expect(() => document.querySelectorAll(r.selector), r.selector).not.toThrow()
+    }
+  })
+
+  it('skips new X (XDS) tweet chrome while extracting tweet, quote, link card headline, and user bio', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/home')
+    document.body.innerHTML = `
+      <nav aria-label="Primary"><a href="/home">Home</a><a href="/explore">Explore</a></nav>
+      <a id="sidebar-compose-post" href="/compose/post">Post</a>
+      <main>
+        <header class="x-page-header-surface">
+          <a data-slot="xds-button" href="/i/premium_sign_up">Subscribe</a>
+          <div role="tablist"><button role="tab">For you</button><button role="tab">Following</button></div>
+        </header>
+        <article>
+          <div><span><svg data-icon="icon-repost-fill"></svg></span><span>X reposted</span></div>
+          <div>
+            <div>
+              <div class="x-middot-group">
+                <div data-anchor-to-hovered-child="">
+                  <a href="/BHolmesDev"><div class="x-avatar"></div></a>
+                  <div>
+                    <a href="/BHolmesDev"><div dir="auto">Ben Holmes</div></a>
+                    <a href="/BHolmesDev"><span dir="ltr">@BHolmesDev</span></a>
+                  </div>
+                </div>
+                <span><a data-base-ui-tooltip-trigger="" href="/BHolmesDev/status/1">Dec 9</a></span>
+              </div>
+              <div><a href="/BHolmesDev">Ad</a><button type="button" data-slot="xds-menu-trigger">More</button></div>
+            </div>
+            <div>Replying to <a class="x-link" href="/someone"><span dir="ltr">@someone</span></a></div>
+            <div class="letterforms-chirp" lang="en" dir="auto"><span>I hope Google never removes Gemini Argon.</span></div>
+            <div>
+              <a href="https://t.co/abc"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="><div>Headline Inside Link Card</div></a>
+              <a href="https://t.co/abc"><div>From nytimes.com</div></a>
+            </div>
+            <div data-slot="embedded-tweet-frame" role="link" data-href="/other/status/2">
+              <article>
+                <div class="x-middot-group">
+                  <div data-anchor-to-hovered-child="">
+                    <a href="/other"><div>Other Author</div></a>
+                    <a href="/other"><span dir="ltr">@other</span></a>
+                  </div>
+                  <span><a data-base-ui-tooltip-trigger="" href="/other/status/2">1h</a></span>
+                </div>
+                <div class="letterforms-chirp" lang="en" dir="auto"><span>Quoted tweet body text here.</span></div>
+              </article>
+            </div>
+            <div role="group">
+              <button type="button">19</button>
+              <a href="/BHolmesDev/status/1/analytics">303</a>
+            </div>
+          </div>
+        </article>
+        <div role="link" data-href="/nodejs">
+          <div>
+            <div><svg data-icon="icon-person-fill"></svg><span>Evan You follows</span></div>
+            <div>
+              <a href="/nodejs"><div class="x-avatar"></div></a>
+              <div>
+                <div>
+                  <div>
+                    <a href="/nodejs"><div>Node.js</div></a>
+                    <a href="/nodejs"><span dir="ltr">@nodejs</span></a>
+                  </div>
+                  <button type="button">Follow</button>
+                </div>
+                <div dir="auto">The Node.js JavaScript Runtime.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <aside>
+        <section><h2>Subscribe to Premium</h2><p>Get rid of ads.</p><a href="/i/premium_sign_up">Subscribe</a></section>
+        <section>
+          <h2>What’s happening</h2>
+          <div class="x-middot-group"><span>Trending in Thailand</span></div>
+          <div>Global Developer Conference</div>
+          <a href="/explore">Show more</a>
+        </section>
+        <section>
+          <h2>Who to follow</h2>
+          <div data-who-to-follow=""><div><a href="/voidzerodev">VoidZero</a></div></div>
+        </section>
+      </aside>
+    `
+    const blocks = extractBlocks(document.body, { skipSelectors })
+    expect(blocks.map((b) => b.text)).toEqual([
+      'I hope Google never removes Gemini Argon.',
+      'Headline Inside Link Card',
+      'Quoted tweet body text here.',
+      'The Node.js JavaScript Runtime.',
+      'Global Developer Conference',
+    ])
+  })
+
+  it('skips new X (XDS) profile header chrome while translating profile bio', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/x')
+    document.body.innerHTML = `
+      <main>
+        <div>
+          <button type="button"><span><svg data-icon="icon-arrow-left"></svg></span></button>
+          <div><div>X</div><div>15.7K posts</div></div>
+        </div>
+        <div>
+          <div>
+            <div><a href="/X/photo"><div class="x-avatar"></div></a></div>
+            <div><h1>X</h1><span dir="ltr">@X</span></div>
+          </div>
+          <div dir="auto"><span>what's happening?!</span></div>
+          <div>
+            <div><svg data-icon="icon-briefcase"></svg><button type="button">Technology Company</button></div>
+            <div><svg data-icon="icon-location-pin"></svg><div>everywhere</div></div>
+            <div><svg data-icon="icon-calendar"></svg><a href="/X/about">Joined February 2007</a></div>
+          </div>
+          <div>
+            <a href="/X/following"><span>1</span> <span>Following</span></a>
+            <a href="/X/verified_followers"><span>60.5M</span> <span>Followers</span></a>
+          </div>
+          <a href="/X/followers_you_follow"><span>Followed by Cloudflare</span></a>
+        </div>
+      </main>
+    `
+    const blocks = extractBlocks(document.body, { skipSelectors })
+    expect(blocks.map((b) => b.text)).toEqual(["what's happening?!"])
   })
 })
 

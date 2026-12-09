@@ -236,52 +236,102 @@ yandex.*##:matches-path(/^\/search/) .FuturisIconWithDescriptionCard-Description
 ! article bodies, DMs, UserCell bios, trends, news, event heroes, the Grok pane,
 ! citation cards) gained a selector every time X shipped a new surface, and
 ! each miss left that surface untranslated. Translate the page and skip chrome
-! instead. Everything below anchors on data-testid / role / href, which X keeps
-! stable across deploys (its class names are atomic CSS hashes).
+! instead.
 !
-! Per-tweet chrome: author row (name, @handle, time), "X reposted" social
-! context, the action bar (reply/repost/like/view counts — role="group"), the
-! "Replying to @user" line (the sibling right before tweetText), and every
-! button ("Show more", "Show original", Follow, "See new posts", pills).
-! https://x.com/home  (verified 2026-11-18)
-! https://x.com/search?q=javascript&src=typed_query  (verified 2026-11-18)
-! On followers/following the whole UserCell row is itself a <button>; it must
-! stay walkable so the bio translates (its Follow button is still skipped).
+! X rolled out a Tailwind + Base UI / XDS web redesign (2026-12) that dropped
+! almost every legacy data-testid (User-Name, tweetText, socialContext,
+! sidebarColumn, cellInnerDiv, UserName, UserProfileHeader_Items, UserCell) as
+! well as header[role="banner"] and <time>. Both the legacy data-testid rules
+! and the new XDS / semantic rules stay side by side so clients on either
+! frontend work cleanly.
+!
+! Per-tweet chrome: author row (name, @handle, time), "X reposted" / "Pinned"
+! social context, the action bar (reply/repost/like/view counts — role="group"),
+! the "Replying to @user" line, link-card domains, video player overlays, and
+! every button ("Show more", "Show original", Follow, "See new posts", pills).
+! https://x.com/home  (verified 2026-12-10 — desktop + mobile 390x844)
+! https://x.com/search?q=javascript&src=typed_query  (verified 2026-12-10)
+! https://x.com/ycombinator/status/2130739136583917751  (verified 2026-12-10)
+! On legacy followers/following the whole UserCell row is itself a <button>; it
+! must stay walkable so the bio translates (its Follow button is still skipped).
 x.com##button:not([data-testid="UserCell"])
+x.com##[data-slot="xds-button"]
 x.com##[data-testid="User-Name"]
 x.com##[data-testid="socialContext"]
 x.com##article [role="group"]
 x.com##:has(+ [data-testid="tweetText"])
-! Global chrome: left nav (header role="banner"), the visually hidden
-! keyboard-shortcuts heading, link-card domains, and in user cells (Who to
-! follow, followers/following) the name/handle links — the bio still translates.
+! New X (XDS) per-tweet chrome:
+!   - .x-middot-group: feed/reply/quote author row (name, @handle, relative/date timestamp)
+!   - .x-middot-group + div: right-side header cluster ("Ad" label + Grok/More buttons)
+!   - [data-anchor-to-hovered-child]: focal tweet author block on /status/... (has no .x-middot-group)
+!   - div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger]): focal tweet timestamp + views row
+!   - a[href$="/quotes"]: focal tweet "View quotes" link
+!   - > div:has(> span > svg[data-icon="icon-repost-fill"], ...): "X reposted" and "Pinned" banners
+!   - div:has(> .x-middot-group) + div:not(.letterforms-chirp)...: "Replying to @user" line
+!   - a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]: link-card domain caption ("From nytimes.com")
+!   - [data-slot="xds-context-menu-trigger"]: video player overlay (controls, duration, media attribution)
+!   - span:has(> svg[data-icon="icon-logo-x"]): X Article card badge ("Article")
+x.com##article .x-middot-group
+x.com##article .x-middot-group + div:has(> button[data-slot="xds-menu-trigger"])
+x.com##article [data-anchor-to-hovered-child]
+x.com##article div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger])
+x.com##article a[href$="/quotes"]
+x.com##article > div:has(> span > svg[data-icon="icon-repost-fill"], > span > svg[data-icon="icon-pin-fill"])
+x.com##article div:has(> .x-middot-group) + div:not(.letterforms-chirp):has(> a.x-link > span[dir="ltr"])
+x.com##article a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]
+x.com##article [data-slot="xds-context-menu-trigger"]
+x.com##article span:has(> svg[data-icon="icon-logo-x"])
+! Global chrome: left nav (legacy header[role="banner"], new <nav> + compose CTA),
+! sticky page headers (.x-page-header-surface, profile/subpage back bar, tablists),
+! the visually hidden keyboard-shortcuts heading, link-card domains, and in user
+! cells (Who to follow, followers/following) the name/handle + "X follows" rows —
+! the bio still translates.
 x.com##header[role="banner"]
+x.com##nav
+x.com###sidebar-compose-post
+x.com##.x-page-header-surface
+x.com##[role="tablist"]
+x.com##main div:has(> button > span > svg[data-icon="icon-arrow-left"])
 x.com##h2:has(a[href="/i/keyboard_shortcuts"])
 x.com##[data-testid="card.layoutSmall.detail"]
 x.com##[data-testid="UserCell"] a
+x.com##[role="link"][data-href] a:has(> .x-avatar) + div > div:first-child
+x.com##[role="link"][data-href] div:has(> svg[data-icon="icon-person-fill"])
 ! Right rail / explore: section headings ("What's happening", "Who to follow",
-! "Today's News", "Search filters"), search filter radio groups and the
-! Advanced search link. Trend names and news headlines translate; the trend
-! metadata spans ("Trending in …", "N posts") are dir="ltr".
-! https://x.com/explore  (verified 2026-11-18)
+! "Today's News", "Search filters"), Premium promo card, search filter radio
+! groups, Advanced search link, and sidebar Who to follow / trend metadata.
+! Trend names and news headlines translate.
+! https://x.com/explore  (verified 2026-12-10)
 x.com##[data-testid="sidebarColumn"] h2
 x.com##[data-testid^="radioGroup"]
 x.com##[data-testid="searchFiltersAdvancedSearch"]
 x.com##[data-testid="sidebarColumn"] aside:has(a[href="/i/premium_sign_up"])
 x.com##a[href^="/explore/tabs/"]
 x.com##a[href^="/i/connect_people"]
+x.com##aside h2
+x.com##aside section:has(a[href="/i/premium_sign_up"])
+x.com##aside section:has([role="radiogroup"])
+x.com##aside [data-who-to-follow]
+x.com##aside a[href="/explore"]
+x.com##aside .x-middot-group
+x.com##:matches-path(/^\/explore/) main section h2
+x.com##:matches-path(/^\/explore/) main .x-middot-group
 ! Search timeline "Is this post relevant to your search?" feedback row.
 x.com##[data-testid="cellInnerDiv"] [role="group"][aria-labelledby]
-! Profile header: name + @handle, "Followed by …", and the top bar's
-! "N posts" / "@handle" subtitle next to the title h2. The bio
-! (UserDescription) translates.
-! https://x.com/x  (verified 2026-11-18)
-! https://x.com/x/followers  (verified 2026-11-18)
+x.com##:matches-path(/^\/search/) [data-slot="xds-callout"]
+x.com##[data-slot="xds-callout"]:has(use[href="#icon-verified-premium-color"])
+! Profile header: name + @handle, metadata row (category/location/link/joined),
+! "Followed by …", follower/following counts, and legacy top bar subtitle.
+! The bio translates.
+! https://x.com/x  (verified 2026-12-10)
+! https://x.com/x/followers  (verified 2026-12-10)
 x.com##[data-testid="UserName"]
 x.com##[data-testid="UserProfileHeader_Items"]
 x.com##a[href$="/followers_you_follow"]
 x.com##:is(a[href$="/following"], a[href$="/followers"], a[href$="/verified_followers"], a[href$="/affiliates"])
 x.com##[data-testid="primaryColumn"] div:has(> h2[role="heading"]) > div
+x.com##main div:has(> a[href$="/photo"]) + div
+x.com##main div:has(> div > svg[data-icon="icon-calendar"], > div > svg[data-icon="icon-location-pin"], > div > svg[data-icon="icon-briefcase"])
 ! Grok conversation pane mounts in two places:
 !   - Standalone page: div[aria-label="Grok"] (DIV-tag scope avoids the sidebar nav <a aria-label="Grok">)
 !   - Right-rail drawer: [data-testid="GrokDrawer"]

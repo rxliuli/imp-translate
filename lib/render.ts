@@ -61,14 +61,14 @@ const STYLES_TEXT = `
     *:has(.${RESULT_CLASS}) {
       -webkit-line-clamp: unset !important;
     }
-    [${UNCLAMP_ATTR}] {
+    [${UNCLAMP_ATTR}]:has(.${RESULT_CLASS}) {
       -webkit-line-clamp: unset !important;
       overflow: visible !important;
     }
-    [${UNCLIP_ATTR}] {
+    [${UNCLIP_ATTR}]:has(.${RESULT_CLASS}) {
       overflow: visible !important;
     }
-    [${UNMAXHEIGHT_ATTR}] {
+    [${UNMAXHEIGHT_ATTR}]:has(.${RESULT_CLASS}) {
       max-height: none !important;
     }
     .${LOADING_CLASS} {
@@ -409,6 +409,7 @@ export function replaceWithTranslation(blocks: TranslatableBlock[], translations
 
     const sourceText = normalizeTextForTranslation(element, blocks[i].text)
     if (!translated || translated.toLowerCase() === sourceText.toLowerCase()) {
+      const target = wrapper.parentElement
       const prev = wrapper.previousSibling
       if (prev?.nodeType === Node.ELEMENT_NODE && (prev as Element).classList.contains(BR_CLASS)) {
         prev.remove()
@@ -416,6 +417,14 @@ export function replaceWithTranslation(blocks: TranslatableBlock[], translations
         prev.remove()
       }
       wrapper.remove()
+      element.removeAttribute(UNCLAMP_ATTR)
+      element.removeAttribute(UNCLIP_ATTR)
+      element.removeAttribute(UNMAXHEIGHT_ATTR)
+      if (target && target !== element) {
+        target.removeAttribute(UNCLAMP_ATTR)
+        target.removeAttribute(UNCLIP_ATTR)
+        target.removeAttribute(UNMAXHEIGHT_ATTR)
+      }
       element.setAttribute('data-imp-noop', '')
       continue
     }

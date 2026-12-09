@@ -33,7 +33,7 @@ Sites the maintainer uses regularly and verifies first. PRs for other sites — 
 
 - [x] Google Search — exclude mode, gated to `/search` (web, AI Overview, AI Mode, News)
 - [x] YouTube — include mode with badge excludes; home, search, watch verified
-- [x] Twitter / X — exclude mode; skips author rows, action bars, buttons, nav, rail headings, profile stats
+- [x] Twitter / X — exclude mode (legacy + 2026-12 XDS redesign); skips author rows, action bars, buttons, nav, page headers, rail headings, profile stats
 - [x] Reddit — exclude mode for both new Reddit (shreddit/faceplate tags and slots) and old.reddit.com (classic chrome classes). Reddit Chat bodies live in open shadow roots, which the walker pierces
 - [x] Wikipedia — default walker + skip section-heading [edit] links
 - [x] GitHub — exclude mode; skips global header, buttons, diffs/file tree, ListView row metadata, repo-home file table and sidebar, issue metadata
@@ -49,7 +49,7 @@ Sites the maintainer uses regularly and verifies first. PRs for other sites — 
 | 3 | Facebook | facebook.com | TODO | Platform; needs include rules for post / comment containers |
 | 4 | Instagram | instagram.com | Done | Exclude mode anchored on roles (atomic CSS): skip every button / role="button"; suggestions rail untouched |
 | 5 | ChatGPT | chatgpt.com | Done | Exclude mode: header, buttons, sr-only links, `data-markdown-copy="exclude"` |
-| 6 | X | x.com | Done | Exclude mode: author rows, action bars, buttons, nav, rail headings/filters, profile stats |
+| 6 | X | x.com | Done | Exclude mode (legacy + XDS redesign): author rows, action bars, buttons, nav, page headers, rail headings/filters, profile stats |
 | 7 | Reddit | reddit.com | Done | Exclude mode on new Reddit (web-component tags/slots) and old.reddit.com (classic classes); chat via shadow DOM piercing |
 | 8 | Microsoft Bing | bing.com | Done | Exclude mode on /search: skip links, buttons, URL breadcrumbs, obfuscated site names, citation domains |
 | 9 | WhatsApp | whatsapp.com | Done | Exclude `#side`, intro panel, sender names, buttons and date/unread dividers; message text translates |

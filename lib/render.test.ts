@@ -958,4 +958,79 @@ describe('injectRunLoading', () => {
     expect(p.querySelector('font.imp-translate-result')).toBeNull()
     expect(p.hasAttribute('data-imp-noop')).toBe(true)
   })
+
+  // Regression: new X (2026-12) renders @handles inside a narrow flex slot with
+  // `line-clamp-1 wrap-break-word`. When an element with line-clamp/overflow
+  // clipping turns out to be a no-op (unchanged or empty translation), keeping
+  // data-imp-unclamp/data-imp-unclip active permanently breaks single-line
+  // truncation even though no translation was rendered.
+  it('restores line-clamp, overflow, and max-height when a block resolves to noop', () => {
+    const style = document.createElement('style')
+    style.textContent = `
+      .narrow-row { overflow: hidden; max-height: 20px; width: 28px; }
+      .handle-clamp {
+        display: -webkit-box;
+        -webkit-line-clamp: 1;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: break-word;
+      }
+    `
+    document.head.appendChild(style)
+    document.body.innerHTML = `
+      <div class="narrow-row">
+        <span class="handle-clamp">@BHolmesDev</span>
+      </div>
+    `
+    try {
+      const row = document.querySelector<HTMLElement>('.narrow-row')!
+      const handle = document.querySelector<HTMLElement>('.handle-clamp')!
+      const blocks: TranslatableBlock[] = [{ element: handle, text: '@BHolmesDev' }]
+
+      injectLoading(blocks)
+      expect(getComputedStyle(handle).webkitLineClamp).toBe('none')
+      expect(getComputedStyle(row).overflow).toBe('visible')
+      expect(getComputedStyle(row).maxHeight).toBe('none')
+
+      replaceWithTranslation(blocks, ['@BHolmesDev'])
+
+      expect(handle.hasAttribute('data-imp-noop')).toBe(true)
+      expect(handle.hasAttribute('data-imp-unclamp')).toBe(false)
+      expect(getComputedStyle(handle).webkitLineClamp).toBe('1')
+      expect(getComputedStyle(handle).overflow).toBe('hidden')
+      expect(getComputedStyle(row).overflow).toBe('hidden')
+      expect(getComputedStyle(row).maxHeight).toBe('20px')
+    } finally {
+      style.remove()
+    }
+  })
+
+  it('keeps a shared clipping ancestor unclipped when one sibling is noop and another translates', () => {
+    document.body.innerHTML = `
+      <div id="shared" style="overflow: hidden; max-height: 40px;">
+        <div id="a" style="display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;">Alpha</div>
+        <div id="b" style="display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;">Beta title</div>
+      </div>
+    `
+    const shared = document.getElementById('shared')! as HTMLElement
+    const a = document.getElementById('a')! as HTMLElement
+    const b = document.getElementById('b')! as HTMLElement
+    const blocks: TranslatableBlock[] = [
+      { element: a, text: 'Alpha' },
+      { element: b, text: 'Beta title' },
+    ]
+
+    injectLoading(blocks)
+    replaceWithTranslation([blocks[0]], ['Alpha'])
+    replaceWithTranslation([blocks[1]], ['贝塔标题'])
+
+    // No-op sibling snaps back to native clamp, while translated sibling and
+    // shared ancestor stay unclipped.
+    expect(getComputedStyle(a).webkitLineClamp).toBe('1')
+    expect(getComputedStyle(a).overflow).toBe('hidden')
+    expect(getComputedStyle(b).webkitLineClamp).toBe('none')
+    expect(getComputedStyle(b).overflow).toBe('visible')
+    expect(getComputedStyle(shared).overflow).toBe('visible')
+    expect(getComputedStyle(shared).maxHeight).toBe('none')
+  })
 })

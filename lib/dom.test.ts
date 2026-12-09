@@ -1950,5 +1950,28 @@ describe('extractBlocks with translateChrome', () => {
         expect(isTranslatableText(s), s).toBe(true)
       }
     })
+
+    it('skips bare social handles while keeping sentences with mentions', () => {
+      for (const s of ['@BHolmesDev', '@GoogleDeepMind', '@user_123', '@a.b-c']) {
+        expect(isTranslatableText(s), s).toBe(false)
+      }
+      for (const s of ['Congrats to @WilliamBryk!', '@user said hello', 'email@example.com info']) {
+        expect(isTranslatableText(s), s).toBe(true)
+      }
+    })
+
+    it('keeps inline paragraph intact before a trailing skipped Show more button without reparenting it', () => {
+      document.body.innerHTML = `<div id="tweet" style="white-space: pre-wrap"><span>First paragraph of the post.\n\nSecond paragraph mentions </span><span><a href="/ExaAILabs">@ExaAILabs</a></span><span> and continues here</span> <button type="button" style="display: inline-block">Show more</button></div>`
+      const tweet = document.getElementById('tweet')!
+      const btn = tweet.querySelector('button')!
+      const blocks = extractBlocks(tweet, { skipSelectors: ['button'] })
+
+      expect(blocks.map((b) => b.text)).toEqual([
+        'First paragraph of the post.',
+        'Second paragraph mentions @ExaAILabs and continues here',
+      ])
+      expect(btn.parentElement).toBe(tweet)
+      expect(tweet.querySelector('[data-imp-wrap] button')).toBeNull()
+    })
   })
 })

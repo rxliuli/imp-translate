@@ -18,6 +18,10 @@ const ASCII_SHORT_RE = /^[a-zA-Z0-9]{1,2}$/
 // "12ms" — frequently rendered in <span>/<div> instead of <time> and updated
 // every second on video players, live streams, and dashboards.
 const DURATION_ONLY_RE = /^(?:\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|m|min|mins|h|hr|hrs|d)\b[\s,:]*)+$/i
+// Bare social handles like "@BHolmesDev" or "@GoogleDeepMind" — never
+// translatable prose, and sending them wastes credits / unclamps single-line
+// author labels when a site redesign breaks a skip rule.
+const HANDLE_ONLY_RE = /^@[a-zA-Z0-9_.-]+$/
 
 export function isTranslatableText(text: string): boolean {
   const trimmed = text.trim()
@@ -25,6 +29,7 @@ export function isTranslatableText(text: string): boolean {
   if (NO_LETTER_RE.test(trimmed)) return false
   if (ASCII_SHORT_RE.test(trimmed)) return false
   if (DURATION_ONLY_RE.test(trimmed)) return false
+  if (HANDLE_ONLY_RE.test(trimmed)) return false
   return true
 }
 // A blank line: two newlines separated only by intra-line whitespace. In
@@ -995,6 +1000,19 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
       // individually translated hashtag/link spans) must terminate the run so
       // a rescan never re-wraps already-translated siblings into a new <font>.
       if (child.nodeType === Node.ELEMENT_NODE && (child as Element).hasAttribute(PROCESSED_ATTR)) {
+        flush()
+        continue
+      }
+      // An excluded interactive control (e.g. X's inline <button>Show more</button>
+      // at the tail of a pre-wrap tweet, or WhatsApp's "… Read more" button)
+      // must never be reparented — terminating the run before it keeps the
+      // preceding inline sentence intact as one wrapped block while leaving the
+      // control in its original parent for React reconciliation.
+      if (
+        child.nodeType === Node.ELEMENT_NODE &&
+        isInteractiveControl(child as Element) &&
+        shouldSkip(child as Element, opts)
+      ) {
         flush()
         continue
       }
