@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
+import { ReviewPrompt } from '@/components/ReviewPrompt'
 import { messager } from '@/lib/message'
 import { getSettings, saveSettings } from '@/lib/storage'
 import { LANGUAGES_SORTED } from '@/lib/languages'
@@ -101,7 +102,7 @@ export function App() {
   if (!settings || !tabMeta) return null
 
   return (
-    <div className="min-w-72 p-4 space-y-3">
+    <div className="w-72 max-w-full p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h1 className="text-base font-semibold flex items-center gap-1.5">
           <LanguagesIcon className="w-4 h-4" />
@@ -144,6 +145,8 @@ export function App() {
               : 'Translate Page'}
         </Button>
       )}
+
+      <ReviewPrompt />
     </div>
   )
 }

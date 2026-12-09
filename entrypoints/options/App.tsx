@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
+import { ReviewPrompt } from '@/components/ReviewPrompt'
 import { FaDiscord } from 'react-icons/fa'
 import { ExternalLink } from 'lucide-react'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -217,6 +218,8 @@ export function App() {
           </Button>
         </a>
       </div>
+
+      <ReviewPrompt />
 
       <section className="space-y-4">
         <div className="space-y-1.5">

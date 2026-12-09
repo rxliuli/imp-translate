@@ -17,6 +17,7 @@ import { getEffectiveRules, setupRemoteRulesAlarm, fetchRemoteRulesIfNeeded } fr
 import type { PublicPath } from 'wxt/browser'
 import { debugTime, isPdfUrl } from '@/lib/utils'
 import { IMP_ORIGIN } from '@/lib/imp'
+import { reviewPrompt } from '@/lib/review'
 
 async function getMatchedRulesForHostname(hostname: string): Promise<SiteRule[]> {
   const effectiveRules = await getEffectiveRules()
@@ -132,6 +133,7 @@ async function startTranslationForTab(
     { targetLang, displayMode, showToast, rules },
     { tabId },
   )
+  void reviewPrompt.recordAction()
   t('startTranslation sent')
 }
 
@@ -209,8 +211,14 @@ export default defineBackground(() => {
   setupRemoteRulesAlarm()
   setupCacheCleanupAlarm()
 
-  browser.runtime.onInstalled.addListener(() => setupMobileAction())
-  browser.runtime.onStartup.addListener(() => setupMobileAction())
+  browser.runtime.onInstalled.addListener(() => {
+    void setupMobileAction()
+    void reviewPrompt.ensureInstalled()
+  })
+  browser.runtime.onStartup.addListener(() => {
+    void setupMobileAction()
+    void reviewPrompt.ensureInstalled()
+  })
 
   browser.action.onClicked.addListener(() => openPanelForActiveTab())
 
@@ -460,6 +468,7 @@ export default defineBackground(() => {
     // (restored → translating); idempotent for the plain lang-change case,
     // where the icon is already active.
     await browser.action.setIcon({ tabId, path: activeIcon })
+    void reviewPrompt.recordAction()
   })
 
   messager.onMessage('isMobile', async () => {
@@ -622,6 +631,7 @@ export default defineBackground(() => {
         if (!id) return null
         return { tabId: id, lang: await getTabTranslatingLang(id) }
       },
+      review: reviewPrompt,
     }
   }
 })
