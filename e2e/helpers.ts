@@ -96,6 +96,23 @@ export async function configureMockProvider(page: Page, baseURL: string) {
   }, `${baseURL}/v1/chat/completions`)
 }
 
+export async function configureMockImpProvider(page: Page, baseURL: string) {
+  const sw = await getServiceWorker(page.context())
+  await sw.evaluate(async (baseUrl) => {
+    await chrome.storage.local.set({
+      settings: {
+        provider: 'imp',
+        targetLang: 'zh',
+        imp: {
+          apiKey: 'imp_test_key',
+          baseUrl,
+          model: 'imp-standard',
+        },
+      },
+    })
+  }, `${baseURL}/v1`)
+}
+
 // Merges into the stored settings, so call it after configureMockProvider
 // (which replaces them wholesale).
 export async function setDisplayMode(context: BrowserContext, displayMode: 'bilingual' | 'replace') {

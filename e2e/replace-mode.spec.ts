@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import {
+  configureMockImpProvider,
   configureMockProvider,
   getServiceWorker,
   openBackgroundPopup,
@@ -639,4 +640,65 @@ test('replace mode gives up when a hostile page continuously resets replaced tex
   await expect(page.locator('#strip-loop')).toHaveText(
     'This paragraph keeps having its translation stripped by a hostile page.',
   )
+})
+
+test('imp provider batches plain and segment blocks into one POST, skips noop fallback and bare timers, and caps live tickers', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  const warnings: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning') warnings.push(msg.text())
+  })
+  await openPage(page, `${baseURL}/replace-cost-guards`)
+  await configureMockImpProvider(page, baseURL)
+  await setDisplayMode(context, 'replace')
+
+  const logBefore = (await (await page.request.get(`${baseURL}/mock/log`)).json()).length
+  await startTranslation(page)
+
+  // Both the plain paragraph and the multi-node inline-link paragraph translate.
+  await expect(page.locator('#plain-block')).toHaveText(
+    '[翻译] Plain single node paragraph for unified batching.',
+    { timeout: 15000 },
+  )
+  await expect(page.locator('#seg-block a')).toHaveText('[翻译]the guide')
+  // Unchanged/declined segment block stays untouched with NO bilingual fallback.
+  await expect(page.locator('#echo-block')).toHaveText('ECHO GitHub')
+  await expect(page.locator('#echo-block .imp-translate-result')).toHaveCount(0)
+
+  // Wait until the live ticker trips the dynamic-churn give-up guard.
+  await expect
+    .poll(() => warnings.find((w) => w.includes('text keeps changing too frequently')), {
+      timeout: 20000,
+    })
+    .toBeTruthy()
+  const countAtGiveUp = (await (await page.request.get(`${baseURL}/mock/log`)).json()).length
+  await page.waitForTimeout(1500)
+  const log = (
+    (await (await page.request.get(`${baseURL}/mock/log`)).json()) as { texts: string[] }[]
+  ).slice(logBefore)
+
+  // 1. Initial plain + multi-node segment blocks coalesced into ONE HTTP POST.
+  const initialCall = log.find(
+    (entry) =>
+      entry.texts.some((t) => t.includes('Plain single node paragraph')) &&
+      entry.texts.some((t) => t.includes('<i id=0>Read </i>')),
+  )
+  expect(initialCall).toBeTruthy()
+
+  // 2. Echoed segment block was NOT re-sent as a plain bilingual fallback.
+  const echoPlainResends = log.filter((entry) =>
+    entry.texts.some((t) => t === 'ECHO GitHub'),
+  )
+  expect(echoPlainResends).toHaveLength(0)
+
+  // 3. Bare duration timer ("10s", "11s", ...) was never sent to the translator.
+  const timerCalls = log.filter((entry) => entry.texts.some((t) => /^\d+s$/.test(t)))
+  expect(timerCalls).toHaveLength(0)
+
+  // 4. After giving up on the live ticker, no further requests were sent.
+  const countAfter = logBefore + log.length
+  expect(countAfter).toBe(countAtGiveUp)
 })

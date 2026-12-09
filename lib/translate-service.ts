@@ -34,12 +34,26 @@ export interface TranslateServiceConfig {
   onAfterFlush?: () => void
 }
 
+export interface TranslateItemOptions {
+  /** Cache/in-flight namespace prefix (e.g. `'seg:'`) so segment-encoded entries
+   * never collide with plain-text entries even when they share one batch queue. */
+  cacheKeyPrefix?: string
+  /** Override `config.splitLongTexts` for this item (segment-encoded HTML must
+   * not be cut mid-tag). */
+  splitLongTexts?: boolean
+  /** Optional post-processor applied to this item's upstream output before
+   * caching and resolving (e.g. `guardSegmentOutput`). */
+  transformOutput?: (input: string, output: string) => string
+}
+
 export interface TranslateService {
-  translate: (text: string, lang: string) => Promise<string>
+  translate: (text: string, lang: string, opts?: TranslateItemOptions) => Promise<string>
 }
 
 interface PendingItem {
   text: string
+  cacheKeyPrefix: string
+  transformOutput?: (input: string, output: string) => string
   resolve: (translated: string) => void
   reject: (err: Error) => void
 }
@@ -157,20 +171,21 @@ function createDeferred<T>(): Deferred<T> {
  */
 const inFlight = new Map<string, Promise<string>>()
 
-function inFlightKey(lang: string, text: string): string {
-  return `${lang}\u0000${text}`
+function inFlightKey(lang: string, text: string, cacheKeyPrefix = ''): string {
+  return `${lang}\u0000${cacheKeyPrefix}${text}`
 }
 
-function getInFlight(lang: string, text: string): Promise<string> | undefined {
-  return inFlight.get(inFlightKey(lang, text))
+function getInFlight(lang: string, text: string, cacheKeyPrefix = ''): Promise<string> | undefined {
+  return inFlight.get(inFlightKey(lang, text, cacheKeyPrefix))
 }
 
 function shareInFlight(
   lang: string,
   text: string,
   pending: Promise<string>,
+  cacheKeyPrefix = '',
 ): Promise<string> {
-  const key = inFlightKey(lang, text)
+  const key = inFlightKey(lang, text, cacheKeyPrefix)
   const existing = inFlight.get(key)
   if (existing) return existing
   inFlight.set(key, pending)
@@ -238,10 +253,19 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
         if (out === undefined || out === null) {
           throw new Error(`Translator returned null/undefined for index ${i}: "${text.slice(0, 50)}"`)
         }
-        if (out.trim() && out.toLowerCase() !== text.toLowerCase()) {
-          config.setCached(text, lang, out)
+        const cachedPrefixes = new Set<string>()
+        for (const item of textToItems.get(text)!) {
+          const finalOut = item.transformOutput ? item.transformOutput(text, out) : out
+          if (
+            !cachedPrefixes.has(item.cacheKeyPrefix) &&
+            finalOut.trim() &&
+            finalOut.toLowerCase() !== text.toLowerCase()
+          ) {
+            cachedPrefixes.add(item.cacheKeyPrefix)
+            config.setCached(item.cacheKeyPrefix + text, lang, finalOut)
+          }
+          item.resolve(finalOut)
         }
-        for (const item of textToItems.get(text)!) item.resolve(out)
       }
       config.onAfterFlush?.()
       t('done')
@@ -255,12 +279,17 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
   // A piece must fit one request on its own: config.maxBatchChars is what the
   // whole POST is charged against, and the old check only flushed when the
   // queue was non-empty, so an oversized text went out alone, unbounded.
-  const pieceLimit =
+  const defaultPieceLimit =
     config.splitLongTexts === false
       ? Number.POSITIVE_INFINITY
       : pieceCharLimit(config.maxBatchChars)
 
-  function enqueuePiece(text: string, lang: string): Promise<string> {
+  function enqueuePiece(
+    text: string,
+    lang: string,
+    cacheKeyPrefix: string,
+    transformOutput?: (input: string, output: string) => string,
+  ): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       let q = queues.get(lang)
       if (!q) {
@@ -274,9 +303,12 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
       ) {
         flush(lang)
       }
-      q.pending.push({ text, resolve, reject })
+      q.pending.push({ text, cacheKeyPrefix, transformOutput, resolve, reject })
       q.pendingChars += text.length
-      if (q.pending.length >= config.maxBatchSize) {
+      if (
+        q.pending.length >= config.maxBatchSize ||
+        (config.maxBatchChars !== undefined && q.pendingChars >= config.maxBatchChars)
+      ) {
         flush(lang)
       } else if (!q.timer) {
         q.timer = setTimeout(() => flush(lang), config.batchWindowMs)
@@ -284,28 +316,44 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
     })
   }
 
-  async function enqueueText(text: string, lang: string): Promise<string> {
-    const pieces = splitTextForRequest(text, pieceLimit)
-    if (pieces.length === 1) return enqueuePiece(pieces[0], lang)
-    const translated = await Promise.all(pieces.map((piece) => enqueuePiece(piece, lang)))
+  async function enqueueText(
+    text: string,
+    lang: string,
+    opts?: TranslateItemOptions,
+  ): Promise<string> {
+    const cacheKeyPrefix = opts?.cacheKeyPrefix ?? ''
+    const itemPieceLimit =
+      opts?.splitLongTexts === false
+        ? Number.POSITIVE_INFINITY
+        : opts?.splitLongTexts === true
+          ? pieceCharLimit(config.maxBatchChars)
+          : defaultPieceLimit
+    const pieces = splitTextForRequest(text, itemPieceLimit)
+    if (pieces.length === 1) {
+      return enqueuePiece(pieces[0], lang, cacheKeyPrefix, opts?.transformOutput)
+    }
+    const translated = await Promise.all(
+      pieces.map((piece) => enqueuePiece(piece, lang, cacheKeyPrefix, opts?.transformOutput)),
+    )
     const joined = joinTranslatedPieces(pieces, translated)
     // flush caches the pieces individually; cache the joined result as well so
     // a repeat of the original text doesn't re-request every piece.
     if (joined.trim() && joined.toLowerCase() !== text.toLowerCase()) {
-      config.setCached(text, lang, joined)
+      config.setCached(cacheKeyPrefix + text, lang, joined)
     }
     return joined
   }
 
   return {
-    async translate(text, lang) {
-      const cached = await config.getCached(text, lang)
+    async translate(text, lang, opts) {
+      const cacheKeyPrefix = opts?.cacheKeyPrefix ?? ''
+      const cached = await config.getCached(cacheKeyPrefix + text, lang)
       if (cached !== undefined) return cached
-      // Keyed on the whole text, not a piece: a second enqueue while the first
-      // is running has to join it, since the cache is only written on success.
-      const existing = getInFlight(lang, text)
+      // Keyed on the whole text + namespace prefix: a second enqueue while the
+      // first is running has to join it, since the cache is only written on success.
+      const existing = getInFlight(lang, text, cacheKeyPrefix)
       if (existing) return existing
-      return shareInFlight(lang, text, enqueueText(text, lang))
+      return shareInFlight(lang, text, enqueueText(text, lang, opts), cacheKeyPrefix)
     },
   }
 }
@@ -556,18 +604,20 @@ function emptiedPiece(decoded: string[], sources: string[]): number {
  * output yields exactly the same result, so a reload doesn't re-request
  * paragraphs that needed a rewrite.
  */
+export function guardSegmentOutput(input: string, output: string): string {
+  if (typeof output !== 'string' || !output.trim()) return input
+  if (/<i\s+id\b/i.test(output)) return output
+  // Tagless: accept a translation, not an explanation of the text (at
+  // over 3x the source length, see looksLikeExplanation).
+  const source = unescapeSegmentText(input.replace(/<\/?i\b[^>]*>/gi, ''))
+  return output.trim().length > source.length * EXPANSION_RATIO ? input : output
+}
+
 export function guardSegmentTranslator(
   translator: (texts: string[], lang: string) => Promise<string[]>,
 ): (texts: string[], lang: string) => Promise<string[]> {
   return async (texts, lang) => {
     const out = await translator(texts, lang)
-    return out.map((t, i) => {
-      if (typeof t !== 'string' || !t.trim()) return texts[i]
-      if (/<i\s+id\b/i.test(t)) return t
-      // Tagless: accept a translation, not an explanation of the text (at
-      // over 3x the source length, see looksLikeExplanation).
-      const source = unescapeSegmentText(texts[i].replace(/<\/?i\b[^>]*>/gi, ''))
-      return t.trim().length > source.length * EXPANSION_RATIO ? texts[i] : t
-    })
+    return out.map((t, i) => guardSegmentOutput(texts[i], t))
   }
 }

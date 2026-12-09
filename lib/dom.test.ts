@@ -5,6 +5,7 @@ import {
   getVisibleBlocks,
   markTranslated,
   normalizeTextForTranslation,
+  isTranslatableText,
   PROCESSED_ATTR,
 } from './dom'
 
@@ -1937,6 +1938,17 @@ describe('extractBlocks with translateChrome', () => {
       expect(
         normalizeTextForTranslation(p, 'This sentence wraps\n          across two lines in source HTML.'),
       ).toBe('This sentence wraps across two lines in source HTML.')
+    })
+  })
+
+  describe('isTranslatableText', () => {
+    it('skips bare elapsed/countdown durations while keeping real phrases', () => {
+      for (const s of ['', '   ', '12:34', '10s', '59s', '1m 23s', '2h 05m', '12ms', '3.5s']) {
+        expect(isTranslatableText(s), s).toBe(false)
+      }
+      for (const s of ['10 seconds ago', '3 mins left', 'Hello world', '中文']) {
+        expect(isTranslatableText(s), s).toBe(true)
+      }
     })
   })
 })

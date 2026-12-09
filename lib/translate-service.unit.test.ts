@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   MAX_CHARS_PER_TEXT,
   createTranslateService,
+  guardSegmentOutput,
   splitTextForRequest,
   translateBatchTexts,
 } from './translate-service'
@@ -154,6 +155,21 @@ describe('translate-service', () => {
       '[world]',
       '[foo]',
     ])
+  })
+
+  it('flushes immediately when an item fills maxBatchChars without waiting for batchWindowMs', async () => {
+    const h = createHarness({
+      batchWindowMs: 200,
+      maxBatchSize: 100,
+      maxBatchChars: 10,
+    })
+
+    const p = h.service.translate('0123456789abcdef', 'en', { splitLongTexts: false })
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.translator).toHaveBeenCalledOnce()
+    expect(h.translator).toHaveBeenCalledWith(['0123456789abcdef'], 'en')
+    await expect(p).resolves.toBe('[0123456789abcdef]')
   })
 
   it('never emits a batch over maxBatchChars for a text that alone exceeds it', async () => {
@@ -357,6 +373,59 @@ describe('translate-service', () => {
     expect(h.translator).toHaveBeenCalledTimes(2)
     expect(h.translator).toHaveBeenNthCalledWith(1, ['first'], 'en')
     expect(h.translator).toHaveBeenNthCalledWith(2, ['second'], 'en')
+  })
+
+  it('coalesces plain and segment-prefixed items in one batch while isolating cache keys and transforms', async () => {
+    const h = createHarness({
+      batchWindowMs: 50,
+      translator: async (texts) =>
+        texts.map((t) =>
+          t.includes('<i id=0>')
+            ? '<i id=0>你好</i><i id=1>世界</i>'
+            : `[${t}]`,
+        ),
+    })
+
+    const plain = h.service.translate('Hello', 'zh')
+    const seg = h.service.translate('<i id=0>Hello</i><i id=1> world</i>', 'zh', {
+      cacheKeyPrefix: 'seg:',
+      splitLongTexts: false,
+      transformOutput: guardSegmentOutput,
+    })
+
+    await vi.advanceTimersByTimeAsync(50)
+    await expect(Promise.all([plain, seg])).resolves.toEqual([
+      '[Hello]',
+      '<i id=0>你好</i><i id=1>世界</i>',
+    ])
+    expect(h.translator).toHaveBeenCalledOnce()
+    expect(h.translator).toHaveBeenCalledWith(
+      ['Hello', '<i id=0>Hello</i><i id=1> world</i>'],
+      'zh',
+    )
+    expect(h.cache.get('zh::Hello')).toBe('[Hello]')
+    expect(h.cache.get('zh::seg:<i id=0>Hello</i><i id=1> world</i>')).toBe(
+      '<i id=0>你好</i><i id=1>世界</i>',
+    )
+  })
+
+  it('applies per-item transformOutput and skips caching when segment output is rejected', async () => {
+    const h = createHarness({
+      batchWindowMs: 50,
+      translator: async () => [
+        'This is a verbose explanation about why this short label cannot be translated meaningfully.',
+      ],
+    })
+
+    const encoded = '<i id=0>Go </i><i id=1>home</i>'
+    const p = h.service.translate(encoded, 'zh', {
+      cacheKeyPrefix: 'seg:',
+      splitLongTexts: false,
+      transformOutput: guardSegmentOutput,
+    })
+    await vi.advanceTimersByTimeAsync(50)
+    await expect(p).resolves.toBe(encoded)
+    expect(h.setCached).not.toHaveBeenCalled()
   })
 })
 

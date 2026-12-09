@@ -16,6 +16,7 @@ import {
   preservesNewlines,
   hasPreservedNewlines,
   normalizeTextForTranslation,
+  isTranslatableText,
 } from '@/lib/dom'
 import {
   injectLoading,
@@ -232,6 +233,35 @@ export default defineUnlistedScript(() => {
   const MAX_RECOVERS_IN_WINDOW = 5
   let recoveryTimestamps = new WeakMap<Node, number[]>()
   let recoveryGaveUp = new WeakSet<Node>()
+  // Sliding-window cap on non-growing text mutations per owner: stops a live
+  // timer, ticker, or auto-refreshing status banner from triggering unbounded
+  // retranslations forever. Monotonic prefix growth (AI streaming responses)
+  // is exempt so streamed answers always translate to completion.
+  const DYNAMIC_WINDOW_MS = 5 * 60 * 1000
+  const MAX_DYNAMIC_IN_WINDOW = 12
+  let dynamicTimestamps = new WeakMap<Node, number[]>()
+  let dynamicGaveUp = new WeakSet<Node>()
+
+  function noteDynamicRetranslation(owner: Node, prevText: string, nextText: string): boolean {
+    if (dynamicGaveUp.has(owner)) return false
+    // Monotonic prefix growth (e.g. Grok/ChatGPT streaming answers) is never
+    // treated as a live-ticker churn loop.
+    if (prevText.length > 0 && nextText.length > prevText.length && nextText.startsWith(prevText)) {
+      return true
+    }
+    const now = Date.now()
+    const recent = (dynamicTimestamps.get(owner) ?? []).filter(
+      (t) => now - t < DYNAMIC_WINDOW_MS,
+    )
+    if (recent.length >= MAX_DYNAMIC_IN_WINDOW) {
+      dynamicTimestamps.set(owner, recent)
+      dynamicGaveUp.add(owner)
+      return false
+    }
+    recent.push(now)
+    dynamicTimestamps.set(owner, recent)
+    return true
+  }
 
   function noteRecovery(owner: Node): boolean {
     const now = Date.now()
@@ -569,6 +599,18 @@ export default defineUnlistedScript(() => {
     if (!translations || translations.length !== entries.length) {
       if (html) {
         rewriteInPlace(block, entries, sentIndices, html, reason ?? 'unmappable output')
+        return
+      }
+      // If the translator already saw the block and declined / returned it
+      // unchanged (proper noun, code, already target language), do NOT fall
+      // back to bilingual and pay for a duplicate plain-text request — mark it
+      // noop directly. Long blocks (>900 chars) still keep the fallback for
+      // providers whose single-tag ceiling forces a plain-text split (Bing).
+      if (reason === 'translation declined (output unchanged)' && block.text.length <= 900) {
+        restoreBlock(block)
+        setBlockNoop(block, true)
+        failures.delete(blockOwner(block))
+        discardSelfMutations()
         return
       }
       // A retranslation may still show our older in-place translation; put
@@ -955,6 +997,13 @@ export default defineUnlistedScript(() => {
       text: newText,
       nodes: state.nodes,
     }
+    if (!isTranslatableText(newText) || isUrlOnly(newText)) {
+      restoreBlock(block)
+      setBlockText(block, newText)
+      setBlockNoop(block, true)
+      discardSelfMutations()
+      return
+    }
     if (!state.inserted && (await retranslateInPlace(block))) return
     if (runStates.get(state.nodes[0]) !== state) return
     resetRun(state)
@@ -1003,6 +1052,15 @@ export default defineUnlistedScript(() => {
 
   async function retranslateElement(el: Element, newText: string) {
     const sid = sessionId
+    if (!isTranslatableText(newText) || isUrlOnly(newText)) {
+      restoreReplacements(el)
+      el.querySelectorAll(`.${RESULT_CLASS}, .imp-translate-br`).forEach((n) => n.remove())
+      lastTranslations.delete(el)
+      el.setAttribute('data-imp-text', newText)
+      el.setAttribute('data-imp-noop', '')
+      discardSelfMutations()
+      return
+    }
     // The element was translated as one block, but its new text has blank-line
     // paragraph breaks in a pre-wrap context (x.com "Show more" on a tweet
     // whose truncated text had none). The walker would have segmented it, so
@@ -1085,8 +1143,9 @@ export default defineUnlistedScript(() => {
       const wasStripped = strippedResults.delete(el)
       if (!el.isConnected) continue
       if (!el.hasAttribute(PROCESSED_ATTR)) continue
+      if (dynamicGaveUp.has(el)) continue
       const storedText = el.getAttribute('data-imp-text')
-      if (!storedText) continue
+      if (storedText === null) continue
       // Source text, not visible text: in replace mode the visible text is
       // our translation. Our own writes never change the source text, so
       // they can't trigger a retranslation loop.
@@ -1160,6 +1219,18 @@ export default defineUnlistedScript(() => {
         retranslateElement(el, currentText)
         continue
       }
+      if (storedText !== currentText && !noteDynamicRetranslation(el, storedText, currentText)) {
+        console.warn(
+          `[imp-translate] giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": text keeps changing too frequently`,
+        )
+        restoreReplacements(el)
+        el.querySelectorAll(`.${RESULT_CLASS}, .imp-translate-br`).forEach((n) => n.remove())
+        lastTranslations.delete(el)
+        el.setAttribute('data-imp-text', currentText)
+        el.setAttribute('data-imp-noop', '')
+        repositioned = true
+        continue
+      }
       retranslateElement(el, currentText)
     }
     if (toReinject.length > 0) {
@@ -1192,6 +1263,7 @@ export default defineUnlistedScript(() => {
     pendingRunReset.clear()
     for (const state of pendingRunRecheck) {
       if (runStates.get(state.nodes[0]) !== state || !state.processed) continue
+      if (dynamicGaveUp.has(state.nodes[0])) continue
       if (!runIntact(state)) {
         resetRun(state)
         continue
@@ -1211,6 +1283,22 @@ export default defineUnlistedScript(() => {
           continue
         }
         pruneDisconnected()
+      } else if (
+        currentText !== state.text &&
+        !noteDynamicRetranslation(state.nodes[0], state.text, currentText)
+      ) {
+        console.warn(
+          `[imp-translate] giving up on <${state.container.tagName.toLowerCase()} (run)> "${currentText.slice(0, 40)}": text keeps changing too frequently`,
+        )
+        restoreOwner(state.nodes[0])
+        state.text = currentText
+        state.noop = true
+        if (state.inserted) {
+          for (const n of state.inserted) n.remove()
+          state.inserted = null
+        }
+        discardSelfMutations()
+        continue
       }
       retranslateRun(state, currentText)
     }
@@ -1593,6 +1681,8 @@ export default defineUnlistedScript(() => {
     lastTranslations = new WeakMap()
     recoveryTimestamps = new WeakMap()
     recoveryGaveUp = new WeakSet()
+    dynamicTimestamps = new WeakMap()
+    dynamicGaveUp = new WeakSet()
     resetRewriteCounts()
     document.removeEventListener('toggle', onToggle, { capture: true })
     document.removeEventListener('click', onClick, { capture: true })

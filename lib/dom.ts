@@ -14,6 +14,19 @@ const LINK_RUN_TEXT_RE = /^[\s\p{P}\p{S}]*$/u
 // whitespace — whitespace-only gaps mean the links are part of one phrase.
 const LINK_RUN_SEPARATOR_RE = /[\p{P}\p{S}]/u
 const ASCII_SHORT_RE = /^[a-zA-Z0-9]{1,2}$/
+// Bare elapsed/countdown durations like "10s", "59s", "1m 23s", "2h 05m",
+// "12ms" — frequently rendered in <span>/<div> instead of <time> and updated
+// every second on video players, live streams, and dashboards.
+const DURATION_ONLY_RE = /^(?:\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|m|min|mins|h|hr|hrs|d)\b[\s,:]*)+$/i
+
+export function isTranslatableText(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  if (NO_LETTER_RE.test(trimmed)) return false
+  if (ASCII_SHORT_RE.test(trimmed)) return false
+  if (DURATION_ONLY_RE.test(trimmed)) return false
+  return true
+}
 // A blank line: two newlines separated only by intra-line whitespace. In
 // white-space:pre-wrap contexts this is a rendered paragraph break.
 const BLANK_LINE_RE = /\n[^\S\n]*\n/
@@ -832,7 +845,7 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
       }
     }
     const text = getVisibleText(node, opts?.skipSelectors).trim()
-    if (text && !NO_LETTER_RE.test(text) && !ASCII_SHORT_RE.test(text)) {
+    if (isTranslatableText(text)) {
       if (import.meta.env.DEV && text.length > OVERSIZED_BLOCK_THRESHOLD) {
         console.warn(
           `[imp-translate] oversized block (${text.length} chars) — likely a walker bug. Element:`,
@@ -862,7 +875,7 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
       }
     }
     const text = visibleTextOfNodes(seg, opts?.skipSelectors).trim()
-    if (!text || NO_LETTER_RE.test(text) || ASCII_SHORT_RE.test(text)) return
+    if (!isTranslatableText(text)) return
     if (import.meta.env.DEV && text.length > OVERSIZED_BLOCK_THRESHOLD) {
       console.warn(
         `[imp-translate] oversized block (${text.length} chars) — likely a walker bug. Parent:`,

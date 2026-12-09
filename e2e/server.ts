@@ -584,6 +584,31 @@ Line two stays in the same block.</span></div>
   // list has block children, so each used to collapse into a single block at
   // the end of the <ul>. #control is a plain paragraph: ordinary content must
   // keep translating as before.
+  '/replace-cost-guards': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Replace Cost Guards</title></head>
+<body>
+  <p id="plain-block">Plain single node paragraph for unified batching.</p>
+  <p id="seg-block">Read <a href="/guide">the guide</a> carefully.</p>
+  <p id="echo-block">ECHO <a href="/brand">GitHub</a></p>
+  <div><span id="bare-timer">10s</span></div>
+  <div><span id="live-ticker">Tick 0 live update</span></div>
+  <script>
+    (function () {
+      var n = 10;
+      setInterval(function () {
+        n++;
+        document.getElementById('bare-timer').textContent = n + 's';
+      }, 450);
+      var k = 0;
+      setInterval(function () {
+        k++;
+        document.getElementById('live-ticker').textContent = 'Tick ' + k + ' live update';
+      }, 450);
+    })();
+  </script>
+</body>
+</html>`,
   '/inline-items': `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -659,6 +684,9 @@ function sleep(ms: number): Promise<void> {
 const SEGMENT_RE = /(<i id=(?:"(\d+)"|(\d+))>)([\s\S]*?)(<\/i>)/g
 const HAS_SEGMENT_RE = /<i id=(?:"\d+"|\d+)>/
 function mockTranslate(text: string): string {
+  if (text.includes('ECHO')) {
+    return text
+  }
   if (HAS_SEGMENT_RE.test(text) && text.includes('DROPTAGS')) {
     return '[翻译]' + text.replace(/<\/?i[^>]*>/g, '')
   }
@@ -683,6 +711,25 @@ function mockTranslate(text: string): string {
 const app = new Hono()
 
 app.use('/v1/*', cors())
+
+app.post('/v1/translate', async (c) => {
+  const data = (await c.req.json()) as { texts: string[]; to: string; from?: string }
+  const sourceTexts = data.texts ?? []
+  const entry: MockLogEntry = { texts: sourceTexts, receivedAt: Date.now(), completedAt: null }
+  mockState.log.push(entry)
+  const delayMs = Math.max(
+    0,
+    ...mockState.delays.filter((d) => sourceTexts.includes(d.text)).map((d) => d.ms),
+  )
+  if (delayMs > 0) await sleep(delayMs)
+  entry.completedAt = Date.now()
+
+  return c.json({
+    texts: sourceTexts.map((t) => mockTranslate(t)),
+    from: 'en',
+    usage: { inputTokens: 140, outputTokens: 20, upstreamRequests: 1 },
+  })
+})
 
 app.post('/v1/chat/completions', async (c) => {
   const data = await c.req.json()

@@ -5,6 +5,7 @@ import { PROVIDER_CAPABILITIES, translate } from '@/lib/translator'
 import { getCached, setCached, evictOldEntries } from '@/lib/cache'
 import {
   createTranslateService,
+  guardSegmentOutput,
   guardSegmentTranslator,
   translateBatchTexts,
   translateSegmentsVia,
@@ -229,16 +230,34 @@ export default defineBackground(() => {
 
   const BATCH_PARAMS: Record<
     TranslationProvider,
-    { batchWindowMs: number; maxBatchSize: number; maxBatchChars?: number }
+    {
+      batchWindowMs: number
+      maxBatchSize: number
+      maxBatchChars?: number
+      /** Larger character ceiling for the latency-tolerant `translateBatch`
+       * RPC (file translation, `priority: 'batch'`), which sends groups
+       * sequentially and benefits from letting the server sub-batch up to its
+       * 20,000-char cap. Defaults to `maxBatchChars`. */
+      rpcMaxBatchChars?: number
+    }
   > = {
     microsoft: { batchWindowMs: 50, maxBatchSize: 25 },
     google: { batchWindowMs: 50, maxBatchSize: 20, maxBatchChars: 14000 },
     openai: { batchWindowMs: 100, maxBatchSize: 8, maxBatchChars: 1000 },
-    // Imp Credits chunks and guarantees 1:1 server-side (cap 500 texts per
-    // request), but a POST over 20,000 characters is rejected outright, and a
-    // single 4,000+ char text fails upstream — so both limits are enforced
-    // here, maxBatchChars against characters rather than item count.
-    imp: { batchWindowMs: 100, maxBatchSize: 500, maxBatchChars: 20000 },
+    // Imp Credits is non-streaming LLM translation (~200-250 output tok/s), so
+    // packing a dense viewport (6,000-8,000 chars) into one POST causes 7-10s
+    // head-of-line blocking before the first paragraph renders. Capping
+    // interactive batches at 1,500 chars (~350-450 output tokens) lets dense
+    // viewports fan out into parallel ~1.2-2s progressive requests while
+    // keeping small/medium bursts (<1,500 chars) coalesced into 1 POST (prompt
+    // overhead stays <10% at ~141 prompt tokens/call). `translateBatch` (file
+    // translation) retains the 20,000-char RPC cap.
+    imp: {
+      batchWindowMs: 120,
+      maxBatchSize: 500,
+      maxBatchChars: 1500,
+      rpcMaxBatchChars: 20000,
+    },
   }
 
   const services = new Map<TranslationProvider, TranslateService>()
@@ -247,8 +266,11 @@ export default defineBackground(() => {
     let service = services.get(provider)
     if (!service) {
       const t = debugTime(`bg:createService(${provider})`)
+      const { batchWindowMs, maxBatchSize, maxBatchChars } = BATCH_PARAMS[provider]
       service = createTranslateService({
-        ...BATCH_PARAMS[provider],
+        batchWindowMs,
+        maxBatchSize,
+        maxBatchChars,
         getCached,
         setCached,
         translator: async (texts, lang) => {
@@ -275,8 +297,11 @@ export default defineBackground(() => {
   function getSegmentService(provider: TranslationProvider): TranslateService {
     let service = segmentServices.get(provider)
     if (!service) {
+      const { batchWindowMs, maxBatchSize, maxBatchChars } = BATCH_PARAMS[provider]
       service = createTranslateService({
-        ...BATCH_PARAMS[provider],
+        batchWindowMs,
+        maxBatchSize,
+        maxBatchChars,
         getCached: (text, lang) => getCached(SEGMENT_CACHE_PREFIX + text, lang),
         setCached: (text, lang, translated) =>
           setCached(SEGMENT_CACHE_PREFIX + text, lang, translated),
@@ -302,6 +327,19 @@ export default defineBackground(() => {
         sentIndices: [],
         reason: `provider ${settings.provider} does not support segments`,
       }
+    }
+    // Imp Credits uses the exact same /api/v1/translate wire format and prompt
+    // for plain and <i id=N> segment texts, so share the single batch queue to
+    // avoid splitting every replace-mode scroll/page into two simultaneous POSTs.
+    if (settings.provider === 'imp') {
+      const service = getService('imp')
+      return await translateSegmentsVia(data.segments, data.targetLang, (encoded, lang) =>
+        service.translate(encoded, lang, {
+          cacheKeyPrefix: SEGMENT_CACHE_PREFIX,
+          splitLongTexts: false,
+          transformOutput: guardSegmentOutput,
+        }),
+      )
     }
     const service = getSegmentService(settings.provider)
     return await translateSegmentsVia(data.segments, data.targetLang, (encoded, lang) =>
@@ -370,11 +408,11 @@ export default defineBackground(() => {
   messager.onMessage('translateBatch', async ({ data }) => {
     const t = debugTime(`bg:translateBatch(lang=${data.targetLang}, n=${data.texts.length})`)
     const settings = await getSettings()
-    const { maxBatchSize, maxBatchChars } = BATCH_PARAMS[settings.provider]
+    const { maxBatchSize, maxBatchChars, rpcMaxBatchChars } = BATCH_PARAMS[settings.provider]
     const priority = data.priority ?? 'batch'
     const results = await translateBatchTexts(data.texts, data.targetLang, {
       maxBatchSize,
-      maxBatchChars,
+      maxBatchChars: rpcMaxBatchChars ?? maxBatchChars,
       getCached,
       setCached,
       translate: async (texts, lang) =>
