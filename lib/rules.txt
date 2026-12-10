@@ -267,7 +267,10 @@ x.com##:has(+ [data-testid="tweetText"])
 !   - div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger]): focal tweet timestamp + views row
 !   - a[href$="/quotes"]: focal tweet "View quotes" link
 !   - > div:has(> span > svg[data-icon="icon-repost-fill"], ...): "X reposted" and "Pinned" banners
+!   - div:has(> span > svg[data-icon="icon-logo-grok"]): built-in Grok translation bar ("Translated from Japanese" / "Show original" / "Show translation")
+!   - [role="status"]: built-in translation feedback status ("Rate this translation:" / post-vote confirmation)
 !   - div:has(> .x-middot-group) + div:not(.letterforms-chirp)...: "Replying to @user" line
+!   - [data-media-upload-dropzone]: inline post/reply composer chrome (including collapsed "Replying to @user" label)
 !   - a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]: link-card domain caption ("From nytimes.com")
 !   - [data-slot="xds-context-menu-trigger"]: video player overlay (controls, duration, media attribution)
 !   - span:has(> svg[data-icon="icon-logo-x"]): X Article card badge ("Article")
@@ -277,7 +280,10 @@ x.com##article [data-anchor-to-hovered-child]
 x.com##article div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger])
 x.com##article a[href$="/quotes"]
 x.com##article > div:has(> span > svg[data-icon="icon-repost-fill"], > span > svg[data-icon="icon-pin-fill"])
+x.com##article div:has(> span > svg[data-icon="icon-logo-grok"])
+x.com##article [role="status"]
 x.com##article div:has(> .x-middot-group) + div:not(.letterforms-chirp):has(> a.x-link > span[dir="ltr"])
+x.com##[data-media-upload-dropzone]
 x.com##article a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]
 x.com##article [data-slot="xds-context-menu-trigger"]
 x.com##article span:has(> svg[data-icon="icon-logo-x"])

@@ -258,7 +258,19 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
               <div><a href="/BHolmesDev">Ad</a><button type="button" data-slot="xds-menu-trigger">More</button></div>
             </div>
             <div>Replying to <a class="x-link" href="/someone"><span dir="ltr">@someone</span></a></div>
+            <div>
+              <div>
+                <span><svg data-icon="icon-logo-grok"></svg></span>
+                <span>Translated from Japanese</span>
+                <button type="button"><span>Show original</span></button>
+              </div>
+              <button data-slot="xds-button" aria-label="About automatic translation" type="button"><span><svg data-icon="icon-settings"></svg></span></button>
+            </div>
             <div class="letterforms-chirp" lang="en" dir="auto"><span>I hope Google never removes Gemini Argon.</span></div>
+            <div>
+              <span role="status">Rate this translation:</span>
+              <button data-slot="xds-button" aria-label="easy to understand" type="button"><span><svg data-icon="icon-thumbs-up"></svg></span></button>
+            </div>
             <div>
               <a href="https://t.co/abc"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="><div>Headline Inside Link Card</div></a>
               <a href="https://t.co/abc"><div>From nytimes.com</div></a>
@@ -272,8 +284,20 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
                   </div>
                   <span><a data-base-ui-tooltip-trigger="" href="/other/status/2">1h</a></span>
                 </div>
+                <div>
+                  <div>
+                    <span><svg data-icon="icon-logo-grok"></svg></span>
+                    <button type="button"><span>Show translation</span></button>
+                  </div>
+                  <button data-slot="xds-button" aria-label="About automatic translation" type="button"></button>
+                </div>
                 <div class="letterforms-chirp" lang="en" dir="auto"><span>Quoted tweet body text here.</span></div>
               </article>
+            </div>
+            <div data-media-upload-dropzone="">
+              <form>
+                <div>Replying to <span dir="ltr">@BHolmesDev</span></div>
+              </form>
             </div>
             <div role="group">
               <button type="button">19</button>
@@ -353,6 +377,69 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
     `
     const blocks = extractBlocks(document.body, { skipSelectors })
     expect(blocks.map((b) => b.text)).toEqual(["what's happening?!"])
+  })
+
+  it('skips new X (XDS) status detail Grok translation bar, rating status, and reply composer', () => {
+    const { skipSelectors } = matchRulesForUrl(
+      builtinRules,
+      'x.com',
+      '/kenn/status/2130626071494312395',
+    )
+    document.body.innerHTML = `
+      <main>
+        <article>
+          <div data-anchor-to-hovered-child="">
+            <a href="/kenn"><div class="x-avatar"></div></a>
+            <div><a href="/kenn"><div>Kenn Ejima</div></a><a href="/kenn"><span dir="ltr">@kenn</span></a></div>
+          </div>
+          <div>
+            <div>
+              <span><svg data-icon="icon-logo-grok"></svg></span>
+              <span>Translated from Japanese</span>
+              <button type="button"><span>Show original</span></button>
+            </div>
+            <button data-slot="xds-button" aria-label="About automatic translation" type="button">
+              <span><svg data-icon="icon-settings"></svg></span>
+            </button>
+          </div>
+          <div class="letterforms-chirp" dir="auto"><span>Folders to exclude from Spotlight and backups</span></div>
+          <div>
+            <span role="status">Rate this translation:</span>
+            <button data-slot="xds-button" aria-label="easy to understand" type="button"><span><svg data-icon="icon-thumbs-up"></svg></span></button>
+            <button data-slot="xds-button" aria-label="confusing or unclear" type="button"><span><svg data-icon="icon-thumbs-down"></svg></span></button>
+          </div>
+          <div><span role="status">Thanks for your feedback!</span></div>
+          <div><span><a href="/kenn/status/2130626071494312395" data-base-ui-tooltip-trigger="">7:10 PM · Dec 9, 2026</a></span><span>395K Views</span></div>
+          <a href="/kenn/status/2130626071494312395/quotes">View quotes</a>
+          <div data-media-upload-dropzone="">
+            <form>
+              <div inert=""><div>Replying to <span dir="ltr">@kenn</span></div></div>
+              <button type="submit">Reply</button>
+            </form>
+          </div>
+        </article>
+        <article>
+          <div class="x-middot-group">
+            <a href="/kenn"><div>Kenn Ejima</div></a>
+            <a href="/kenn"><span dir="ltr">@kenn</span></a>
+            <span><a href="/kenn/status/2130626071494312396" data-base-ui-tooltip-trigger="">2h</a></span>
+          </div>
+          <div>
+            <div>
+              <span><svg data-icon="icon-logo-grok"></svg></span>
+              <button type="button"><span>Show translation</span></button>
+            </div>
+            <button data-slot="xds-button" aria-label="About automatic translation" type="button"></button>
+          </div>
+          <div class="letterforms-chirp" dir="auto"><span>Exclude dot folders and git repositories instead.</span></div>
+        </article>
+      </main>
+    `
+    const blocks = extractBlocks(document.body, { skipSelectors })
+    expect(blocks.map((b) => b.text)).toEqual([
+      'Folders to exclude from Spotlight and backups',
+      'Exclude dot folders and git repositories instead.',
+    ])
   })
 })
 

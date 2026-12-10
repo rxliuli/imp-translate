@@ -470,6 +470,54 @@ Collapsed tail paragraph that gets cut https://t.co/abc</span></div>
 </script>
 </body>
 </html>`,
+  // x.com (XDS redesign) "Show more": unlike legacy X (which mutates the lead
+  // span's text node in place), XDS unmounts the collapsed lead span + button
+  // and appends a brand-new expanded <span>. Our cloned tail span and leading
+  // \n\n separator from the collapsed split must be removed instead of staying
+  // orphaned in front of the new expanded span.
+  '/x-showmore-remount': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Show More (XDS remount)</title></head>
+<body>
+<div id="bar">
+  <button id="toggle-original" type="button">Show original</button>
+</div>
+<div id="tweet" style="white-space: pre-wrap"><span id="lead">Folders to exclude from Spotlight and backups
+
+~/Library/Caches
+~/.grok</span> <button id="show-more" type="button">Show more</button></div>
+<script>
+  var expandedEl = null
+  document.getElementById('show-more').addEventListener('click', function () {
+    var tweet = document.getElementById('tweet')
+    var lead = document.getElementById('lead')
+    var btn = document.getElementById('show-more')
+    if (lead) lead.remove()
+    if (btn) {
+      if (btn.previousSibling && btn.previousSibling.nodeType === 3 && btn.previousSibling.nodeValue === ' ') {
+        btn.previousSibling.remove()
+      }
+      btn.remove()
+    }
+    expandedEl = document.createElement('span')
+    expandedEl.id = 'expanded'
+    expandedEl.textContent =
+      'Folders to exclude from Spotlight and backups\\n\\n~/Library/Caches\\n~/.grok\\n\\nWrite frequency matters even more than size for SSD lifespan.'
+    tweet.appendChild(expandedEl)
+  })
+  // Simulates clicking X's "Show original" after expanding (remounts the span a second time).
+  document.getElementById('toggle-original').addEventListener('click', function () {
+    var tweet = document.getElementById('tweet')
+    if (expandedEl) expandedEl.remove()
+    expandedEl = document.createElement('span')
+    expandedEl.id = 'original-expanded'
+    expandedEl.textContent =
+      'Original headline before Grok translation\\n\\n~/Library/Caches\\n~/.grok\\n\\nOriginal closing paragraph about SSD writes.'
+    tweet.appendChild(expandedEl)
+  })
+</script>
+</body>
+</html>`,
   '/react-app': reactAppHtml,
   // Replace mode: paragraphs with inline elements are translated as segments.
   '/replace-mode': `<!DOCTYPE html>

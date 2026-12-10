@@ -6,6 +6,7 @@ import {
   markTranslated,
   normalizeTextForTranslation,
   isTranslatableText,
+  cleanupOrphanedSplitNodes,
   PROCESSED_ATTR,
 } from './dom'
 
@@ -1972,6 +1973,89 @@ describe('extractBlocks with translateChrome', () => {
       ])
       expect(btn.parentElement).toBe(tweet)
       expect(tweet.querySelector('[data-imp-wrap] button')).toBeNull()
+    })
+
+    it('cleans up orphaned blank-line split clones when the host framework unmounts the source span', () => {
+      document.body.innerHTML = `<div id="tweet" style="white-space: pre-wrap"><span id="old">Folders to exclude from Spotlight\n\n~/Library/Caches\n~/.grok</span> <button type="button">Show more</button></div>`
+      const tweet = document.getElementById('tweet')!
+      const oldSpan = document.getElementById('old')!
+      const btn = tweet.querySelector('button')!
+
+      const initial = extractBlocks(tweet, { skipSelectors: ['button'] })
+      expect(initial.map((b) => b.text)).toEqual([
+        'Folders to exclude from Spotlight',
+        '~/Library/Caches\n~/.grok',
+      ])
+      // While the source span stays connected, cleanup is a no-op.
+      expect(cleanupOrphanedSplitNodes(tweet)).toBe(false)
+
+      // Simulate XDS "Show more": React unmounts the collapsed <span>, the
+      // separator space, and the button (leaving our derived \n\n + clone
+      // untouched because React never knew about them), then appends a fresh
+      // expanded <span> into the tweet container.
+      if (btn.previousSibling?.nodeType === Node.TEXT_NODE) btn.previousSibling.remove()
+      oldSpan.remove()
+      btn.remove()
+      const freshSpan = document.createElement('span')
+      freshSpan.textContent =
+        'Folders to exclude from Spotlight\n\n~/Library/Caches\n~/.grok\n\nWrite frequency matters even more.'
+      tweet.appendChild(freshSpan)
+
+      expect(cleanupOrphanedSplitNodes(tweet)).toBe(true)
+      const expanded = extractBlocks(tweet, { skipSelectors: ['button'] })
+      expect(expanded.map((b) => b.text)).toEqual([
+        'Folders to exclude from Spotlight',
+        '~/Library/Caches\n~/.grok',
+        'Write frequency matters even more.',
+      ])
+      expect(tweet.textContent).toBe(
+        'Folders to exclude from Spotlight\n\n~/Library/Caches\n~/.grok\n\nWrite frequency matters even more.',
+      )
+    })
+
+    it('cleans up orphaned clones across add-before-remove batches, repeated remounts, and empty wrap shells', () => {
+      document.body.innerHTML = `<div id="tweet" style="white-space: pre-wrap"><span id="s1">First heading\n\nSecond collapsed block</span> <button type="button">Show more</button></div>`
+      const tweet = document.getElementById('tweet')!
+      const s1 = document.getElementById('s1')!
+      const btn = tweet.querySelector('button')!
+
+      // Without button in skipSelectors, the cloned second span and button are
+      // wrapped together inside a <font data-imp-wrap="true">.
+      const b1 = extractBlocks(tweet)
+      expect(b1.map((b) => b.text)).toEqual(['First heading', 'Second collapsed block Show more'])
+      expect(tweet.querySelectorAll('[data-imp-wrap]')).toHaveLength(1)
+
+      // Add-before-remove order: append fresh span FIRST, then unmount old span + button.
+      const s2 = document.createElement('span')
+      s2.textContent = 'First heading\n\nSecond expanded block\n\nThird paragraph here.'
+      tweet.appendChild(s2)
+      s1.remove()
+      btn.remove()
+
+      expect(cleanupOrphanedSplitNodes(tweet)).toBe(true)
+      expect(tweet.querySelectorAll('[data-imp-wrap]')).toHaveLength(0)
+
+      const b2 = extractBlocks(tweet)
+      expect(b2.map((b) => b.text)).toEqual([
+        'First heading',
+        'Second expanded block',
+        'Third paragraph here.',
+      ])
+
+      // Second remount (e.g. toggling Show original / Show translation): s2 unmounts
+      // and is replaced by a fresh span s3.
+      s2.remove()
+      const s3 = document.createElement('span')
+      s3.textContent = 'Original Japanese heading\n\nOriginal Japanese body.'
+      tweet.appendChild(s3)
+
+      expect(cleanupOrphanedSplitNodes(tweet)).toBe(true)
+      const b3 = extractBlocks(tweet)
+      expect(b3.map((b) => b.text)).toEqual([
+        'Original Japanese heading',
+        'Original Japanese body.',
+      ])
+      expect(tweet.textContent).toBe('Original Japanese heading\n\nOriginal Japanese body.')
     })
   })
 })

@@ -636,9 +636,63 @@ function splitTextAtBlankLines(t: Text): Text[] {
 // after each separator. Frameworks that own the source element (React on
 // x.com) don't know about them: when the page later replaces the source's
 // text wholesale ("Show more" swaps the truncated text for the full post),
-// the old clones stay behind as stale duplicates. Tracking them lets a later
-// re-split drop the ones whose content now lives in the source again.
+// or unmounts the source element to mount a fresh one (X's XDS "Show more"),
+// the old clones stay behind as stale duplicates. Tracking them per source
+// and per parent container lets both re-splits and MutationObserver cleanups
+// drop stale or orphaned derived nodes.
 const splitDerivedNodes = new WeakMap<Element, { sep: Text; clone: Element | null }[]>()
+const splitSourcesByParent = new WeakMap<Element, Set<Element>>()
+
+function removeDerivedForSource(source: Element): boolean {
+  const derived = splitDerivedNodes.get(source)
+  if (!derived) return false
+  splitDerivedNodes.delete(source)
+  let removed = false
+  for (const d of derived) {
+    if (d.clone) {
+      removeDerivedForSource(d.clone)
+      const wrapParent = d.clone.parentElement?.hasAttribute(WRAP_ATTR)
+        ? d.clone.parentElement
+        : null
+      if (d.clone.isConnected) {
+        d.clone.remove()
+        removed = true
+      }
+      if (wrapParent?.isConnected) {
+        const hasHostContent = Array.from(wrapParent.childNodes).some(
+          (n) => !isWhitespaceText(n) && !isOurInjectedNode(n),
+        )
+        if (!hasHostContent) {
+          wrapParent.remove()
+          removed = true
+        }
+      }
+    }
+    if (d.sep.isConnected) {
+      d.sep.remove()
+      removed = true
+    }
+  }
+  return removed
+}
+
+// Drop separator/clone siblings inside `parent` whose source element has been
+// unmounted (or moved out of `parent`) by the host framework. O(1) WeakMap
+// check when `parent` has never been blank-line split.
+export function cleanupOrphanedSplitNodes(parent: Node): boolean {
+  if (parent.nodeType !== Node.ELEMENT_NODE) return false
+  const sources = splitSourcesByParent.get(parent as Element)
+  if (!sources) return false
+  let removed = false
+  for (const src of Array.from(sources)) {
+    if (!src.isConnected || src.parentNode !== parent) {
+      if (removeDerivedForSource(src)) removed = true
+      sources.delete(src)
+    }
+  }
+  if (sources.size === 0) splitSourcesByParent.delete(parent as Element)
+  return removed
+}
 
 function isStaleDerivedClone(clone: Element, sourceText: string): boolean {
   const probe = getVisibleText(clone).trim()
@@ -663,6 +717,7 @@ function isStaleDerivedClone(clone: Element, sourceText: string): boolean {
 // elsewhere — acceptable because blank-line pre-wrap elements are rare (one
 // per long post), so the extra reflow is bounded.
 function segmentPreservedNewlines(parent: Element) {
+  cleanupOrphanedSplitNodes(parent)
   const doc = parent.ownerDocument!
   const walker = doc.createTreeWalker(parent, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
@@ -740,6 +795,14 @@ function segmentPreservedNewlines(parent: Element) {
         const list = splitDerivedNodes.get(p) ?? []
         list.push({ sep, clone: hasClone ? after : null })
         splitDerivedNodes.set(p, list)
+        if (gp instanceof Element) {
+          let sources = splitSourcesByParent.get(gp)
+          if (!sources) {
+            sources = new Set()
+            splitSourcesByParent.set(gp, sources)
+          }
+          sources.add(p)
+        }
       }
     }
   }

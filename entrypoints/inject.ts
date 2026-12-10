@@ -12,6 +12,7 @@ import {
   PROCESSED_ATTR,
   RESULT_CLASS,
   needsBlankLineSplit,
+  cleanupOrphanedSplitNodes,
   hasNoTranslateAncestor,
   preservesNewlines,
   hasPreservedNewlines,
@@ -1324,6 +1325,22 @@ export default defineUnlistedScript(() => {
     if (!isTranslating) return
     let needsDelayedRescan = false
     const newBlocks: TranslatableBlock[] = []
+    // Pre-pass: when a framework unmounts a blank-line-split source element
+    // (e.g. X's XDS "Show more" unmounting the collapsed <span> and mounting a
+    // fresh expanded <span>), drop our orphaned separator/clone siblings before
+    // processing addedNodes, regardless of remove/add order in the batch.
+    const cleanedSplitContainers = new Set<Element>()
+    for (const mutation of mutations) {
+      if (
+        mutation.type === 'childList' &&
+        mutation.removedNodes.length > 0 &&
+        mutation.target instanceof Element &&
+        !mutation.target.closest(`.${RESULT_CLASS}`) &&
+        cleanupOrphanedSplitNodes(mutation.target)
+      ) {
+        cleanedSplitContainers.add(mutation.target)
+      }
+    }
     for (const mutation of mutations) {
       const target = mutation.target
       if (target instanceof Element && target.closest(`.${RESULT_CLASS}`)) continue
@@ -1388,8 +1405,9 @@ export default defineUnlistedScript(() => {
         if (addedEl.hasAttribute('data-imp-wrap')) continue
         if (addedEl.hasAttribute(PROCESSED_ATTR)) continue
         if (addedEl.closest(`[${PROCESSED_ATTR}]`)) continue
-        // Covered by the run reset (which re-extracts the container) or by
-        // the recheck of the run it was added into.
+        // Covered by the split-container rescan below, by the run reset (which
+        // re-extracts the container), or by the recheck of the run it was added into.
+        if (target instanceof Element && cleanedSplitContainers.has(target)) continue
         if (resetContainer && addedEl.parentNode === resetContainer) continue
         if (displayMode === 'replace' && findRun(addedEl.parentNode)) continue
         const extracted = extractBlocks(addedEl, extractOpts)
@@ -1405,6 +1423,11 @@ export default defineUnlistedScript(() => {
           }
         }
       }
+    }
+    for (const container of cleanedSplitContainers) {
+      if (!container.isConnected) continue
+      const extracted = extractBlocks(container, extractOpts)
+      if (extracted.length > 0) newBlocks.push(...extracted)
     }
     if (pendingRecheck.size > 0 || pendingRunRecheck.size > 0 || pendingRunReset.size > 0) {
       if (recheckTimer) clearTimeout(recheckTimer)

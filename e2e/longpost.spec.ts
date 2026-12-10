@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { startTranslation, configureMockProvider } from './helpers'
+import { startTranslation, configureMockProvider, setCustomRules } from './helpers'
 
 // x.com long-form posts render the entire body as ONE flat div with
 // white-space:pre-wrap and only inline children — paragraph breaks are
@@ -106,6 +106,89 @@ test('"Show more" on a tweet translated as one block re-segments it per paragrap
   await expect(page.locator('#tweet')).not.toHaveAttribute('data-imp-translated', 'true')
   const tweetText = await page.locator('#tweet').textContent()
   expect(tweetText).not.toContain('https://t.co/xyz')
+})
+
+// X's XDS redesign unmounts the collapsed lead <span> and <button>Show more</button>
+// and appends a fresh expanded <span>. The orphaned \n\n separator and tail clone
+// left from the collapsed split must be removed so the expanded post neither
+// starts with stray blank lines nor glues the first paragraph onto the old tail.
+test('"Show more" remounting a fresh span drops orphaned split clones and translates cleanly', async ({
+  context,
+  baseURL,
+}) => {
+  const page = await context.newPage()
+  await page.goto(`${baseURL}/x-showmore-remount`)
+  await page.waitForLoadState('domcontentloaded')
+
+  await configureMockProvider(page, baseURL)
+  await startTranslation(page)
+
+  const done = '.imp-translate-result:not(.imp-translate-loading)'
+  await expect(page.locator(`#tweet ${done}`).first()).toBeVisible({ timeout: 15000 })
+
+  await page.click('#show-more')
+
+  await expect(page.locator('#expanded')).toBeVisible({ timeout: 5000 })
+  await expect
+    .poll(async () => (await page.locator(`#tweet ${done}`).allTextContents()).join('\n'), {
+      timeout: 15000,
+    })
+    .toContain('Write frequency matters even more')
+
+  const tweetText = (await page.locator('#tweet').textContent()) ?? ''
+  // No orphaned leading blank lines and no stale clone concatenated before the new span.
+  expect(tweetText.startsWith('\n')).toBe(false)
+  expect(tweetText).not.toContain('~/.grokFolders')
+  // Paths block appears once (not duplicated by an orphaned collapsed clone).
+  expect(tweetText.match(/~\/Library\/Caches/g)).toHaveLength(2) // original + mock [翻译]
+  // Clean per-paragraph splits without reparenting React's text node in <font data-imp-wrap>.
+  await expect(page.locator('#tweet [data-imp-wrap]')).toHaveCount(0)
+
+  // Clicking "Show original" remounts the expanded span a second time — chained
+  // split clones from the first expansion must also be cleaned up cleanly.
+  await page.click('#toggle-original')
+  await expect(page.locator('#original-expanded')).toBeVisible({ timeout: 5000 })
+  await expect
+    .poll(async () => (await page.locator(`#tweet ${done}`).allTextContents()).join('\n'), {
+      timeout: 15000,
+    })
+    .toContain('Original closing paragraph about SSD writes')
+
+  const toggledText = (await page.locator('#tweet').textContent()) ?? ''
+  expect(toggledText.startsWith('\n')).toBe(false)
+  expect(toggledText).not.toContain('Write frequency matters')
+  expect(toggledText.match(/~\/Library\/Caches/g)).toHaveLength(2)
+  await expect(page.locator('#tweet [data-imp-wrap]')).toHaveCount(0)
+})
+
+// Same remount flow under an X-like button-skip rule (`imp.test##button`), where
+// the collapsed tail clone sits directly under #tweet instead of inside a wrap.
+test('"Show more" remount under button-skip rule drops direct-child split clones cleanly', async ({
+  context,
+  baseURL,
+}) => {
+  const impBase = baseURL.replace('127.0.0.1', 'imp.test')
+  const page = await context.newPage()
+  await page.goto(`${impBase}/x-showmore-remount`)
+  await page.waitForLoadState('domcontentloaded')
+
+  await configureMockProvider(page, baseURL)
+  await setCustomRules(context, 'imp.test##button')
+  await startTranslation(page)
+
+  const done = '.imp-translate-result:not(.imp-translate-loading)'
+  await expect(page.locator(`#tweet ${done}`)).toHaveCount(2, { timeout: 15000 })
+  await expect(page.locator('#tweet [data-imp-wrap]')).toHaveCount(0)
+
+  await page.click('#show-more')
+  await expect(page.locator('#expanded')).toBeVisible({ timeout: 5000 })
+  await expect(page.locator(`#tweet ${done}`)).toHaveCount(3, { timeout: 15000 })
+
+  const tweetText = (await page.locator('#tweet').textContent()) ?? ''
+  expect(tweetText.startsWith('\n')).toBe(false)
+  expect(tweetText).not.toContain('~/.grokFolders')
+  expect(tweetText.match(/~\/Library\/Caches/g)).toHaveLength(2)
+  await expect(page.locator('#tweet [data-imp-wrap]')).toHaveCount(0)
 })
 
 // Single-newline pre-wrap posts (e.g. X greentext lists) stay one block and
