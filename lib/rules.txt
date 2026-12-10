@@ -250,8 +250,11 @@ yandex.*##:matches-path(/^\/search/) .FuturisIconWithDescriptionCard-Description
 ! the "Replying to @user" line, link-card domains, video player overlays, and
 ! every button ("Show more", "Show original", Follow, "See new posts", pills).
 ! https://x.com/home  (verified 2026-12-10 — desktop + mobile 390x844)
-! https://x.com/search?q=javascript&src=typed_query  (verified 2026-12-10)
-! https://x.com/ycombinator/status/2130739136583917751  (verified 2026-12-10)
+! https://x.com/notifications  (verified 2026-12-10 — All/Mentions, desktop + mobile 390x844)
+! https://x.com/search?q=javascript&src=typed_query  (verified 2026-12-10 — Top/People)
+! https://x.com/kenn/status/2130626071494312395  (verified 2026-12-10 — status, quotes, retweets)
+! https://x.com/i/history  (verified 2026-12-10 — Bookmarks/Likes, desktop + mobile 390x844)
+! https://x.com/i/grok  (verified 2026-12-10)
 ! On legacy followers/following the whole UserCell row is itself a <button>; it
 ! must stay walkable so the bio translates (its Follow button is still skipped).
 x.com##button:not([data-testid="UserCell"])
@@ -260,15 +263,17 @@ x.com##[data-testid="User-Name"]
 x.com##[data-testid="socialContext"]
 x.com##article [role="group"]
 x.com##:has(+ [data-testid="tweetText"])
-! New X (XDS) per-tweet chrome:
+! New X (XDS) per-tweet and notification chrome:
 !   - .x-middot-group: feed/reply/quote author row (name, @handle, relative/date timestamp)
 !   - .x-middot-group + div: right-side header cluster ("Ad" label + Grok/More buttons)
 !   - [data-anchor-to-hovered-child]: focal tweet author block on /status/... (has no .x-middot-group)
 !   - div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger]): focal tweet timestamp + views row
 !   - a[href$="/quotes"]: focal tweet "View quotes" link
 !   - > div:has(> span > svg[data-icon="icon-repost-fill"], ...): "X reposted" and "Pinned" banners
-!   - div:has(> span > svg[data-icon="icon-logo-grok"]): built-in Grok translation bar ("Translated from Japanese" / "Show original" / "Show translation")
+!   - div:has(> span > svg[data-icon="icon-logo-grok"]): built-in Grok translation bar ("Translated from Japanese" / "Show original" / "Show translation") — appears inside both <article> posts and non-article user bios (/followers, /search?f=user, profiles)
 !   - [role="status"]: built-in translation feedback status ("Rate this translation:" / post-vote confirmation)
+!   - article div:has(> [style*="--facepile-face-size"]) + div: /notifications event header (actor names, "liked your post" / "reposted your reply" / "followed you", "· 30m" timestamp); leaves the .letterforms-chirp post preview below it translatable
+!   - article a[href^="/i/timeline?notification_id="]: grouped notification "Show all" link
 !   - div:has(> .x-middot-group) + div:not(.letterforms-chirp)...: "Replying to @user" line
 !   - [data-media-upload-dropzone]: inline post/reply composer chrome (including collapsed "Replying to @user" label)
 !   - a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]: link-card domain caption ("From nytimes.com")
@@ -280,8 +285,10 @@ x.com##article [data-anchor-to-hovered-child]
 x.com##article div:has(> span > a[href*="/status/"][data-base-ui-tooltip-trigger])
 x.com##article a[href$="/quotes"]
 x.com##article > div:has(> span > svg[data-icon="icon-repost-fill"], > span > svg[data-icon="icon-pin-fill"])
-x.com##article div:has(> span > svg[data-icon="icon-logo-grok"])
+x.com##div:has(> span > svg[data-icon="icon-logo-grok"])
 x.com##article [role="status"]
+x.com##article div:has(> [style*="--facepile-face-size"]) + div
+x.com##article a[href^="/i/timeline?notification_id="]
 x.com##article div:has(> .x-middot-group) + div:not(.letterforms-chirp):has(> a.x-link > span[dir="ltr"])
 x.com##[data-media-upload-dropzone]
 x.com##article a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]
@@ -298,6 +305,7 @@ x.com###sidebar-compose-post
 x.com##.x-page-header-surface
 x.com##[role="tablist"]
 x.com##main div:has(> button > span > svg[data-icon="icon-arrow-left"])
+x.com##main div:has(> div > button > span > svg[data-icon="icon-arrow-left"])
 x.com##h2:has(a[href="/i/keyboard_shortcuts"])
 x.com##[data-testid="card.layoutSmall.detail"]
 x.com##[data-testid="UserCell"] a
@@ -356,6 +364,18 @@ x.com##:is(div[aria-label="Grok"], [data-testid="GrokDrawer"]) [aria-hidden="tru
 x.com##:is(div[aria-label="Grok"], [data-testid="GrokDrawer"]) a[href="/i/grok"]
 x.com##:is(div[aria-label="Grok"], [data-testid="GrokDrawer"]) div:has(> div > div > div > svg clipPath[id^="__lottie_element_"])
 x.com##:is(div[aria-label="Grok"], [data-testid="GrokDrawer"]) div:has(> div > div > div > svg clipPath[id^="__lottie_element_"]) + div
+! New X (XDS) Grok page, conversation & Sources drawer:
+!   - [data-lexical-editor="true"] + [aria-hidden="true"]: composer "Ask anything" placeholder overlay
+!   - h1:has(.grok-rolling-swap): animated rolling splash heading ("What should we explore?")
+!   - a.x-link[href*="/status/"] > div:has(> .x-avatar): embedded X post card author row (avatar, display name, @handle, "· Dec 9" date); post body sibling still translates
+!   - .grok-trace-row-enter: live/expanded thinking & search status rows ("Thinking about your request", "Reading thread …", "Searched X for … x.com")
+!   - aside a.x-link[rel="noopener noreferrer nofollow"] > span:first-child: Sources drawer card favicon + domain badge ("Vgover", "X"); title/snippet below still translates
+! https://x.com/i/grok/c/<id>  (click "Explain this post" on any post; verified 2026-12-10 — desktop + mobile 390x844)
+x.com##[data-lexical-editor="true"] + [aria-hidden="true"]
+x.com##h1:has(.grok-rolling-swap)
+x.com##a.x-link[href*="/status/"] > div:has(> .x-avatar)
+x.com##.grok-trace-row-enter
+x.com##aside a.x-link[rel="noopener noreferrer nofollow"] > span:first-child
 ! Citation drawer ("Relevant Web Pages") opens in #layers > [role="dialog"]. Card titles/descriptions translate; skip the domain badge row (its immediately-following sibling is the data-testid^="web_result_item_" tracking div) — translating "x.com"/"github.com" is a no-op churn.
 ! https://x.com/i/grok?conversation=2049842901010755900  (click the "N web pages" chip on a Grok answer)
 x.com##:has(+ [data-testid^="web_result_item_"])

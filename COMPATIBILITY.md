@@ -29,7 +29,7 @@ sea of chrome (Discord messages, Telegram bubbles, YouTube).
 
 ## Priority sites
 
-Sites the maintainer uses regularly and verifies first. PRs for other sites — whether in the top 50 list below or not — are also welcome.
+Sites the maintainer uses regularly and verifies first. PRs for other sites — whether in the top 50 list below or not — are also welcome. For full multi-page end-to-end verification matrices (URLs, desktop/mobile viewports, and interactive states), see [docs/site-audit.md](./docs/site-audit.md).
 
 - [x] Google Search — exclude mode, gated to `/search` (web, AI Overview, AI Mode, News)
 - [x] YouTube — include mode with badge excludes; home, search, watch verified

@@ -441,6 +441,152 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
       'Exclude dot folders and git repositories instead.',
     ])
   })
+
+  it('skips new X (XDS) notifications chrome (names, actions, timestamps, Show all) while keeping post previews and replies', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/notifications')
+    document.body.innerHTML = `
+      <main>
+        <div role="tablist"><button role="tab">All</button><button role="tab">Priority</button><button role="tab">Mentions</button></div>
+        <article aria-labelledby="n1 n2">
+          <div>
+            <div><svg data-icon="icon-heart-fill"></svg></div>
+            <div>
+              <div>
+                <div>
+                  <div style="--facepile-face-size: 32px"><a href="/Chickie"><div class="x-avatar"></div></a></div>
+                </div>
+                <div dir="auto">
+                  <span id="n1"><a href="/Chickie"><span dir="auto">Chickie Kiki</span></a><span> liked your post</span></span>
+                  <span aria-hidden="true">·</span>
+                  <span><span>30m</span></span>
+                </div>
+                <div class="letterforms-chirp" dir="auto" lang="en"><span>My English post preview in notifications.</span></div>
+                <a href="/i/timeline?notification_id=abc123&title=Liked">Show all</a>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article aria-labelledby="n3">
+          <div>
+            <div><svg data-icon="icon-person-fill"></svg></div>
+            <div>
+              <div>
+                <div>
+                  <div style="--facepile-face-size: 32px"><a href="/Nicole"><div class="x-avatar"></div></a></div>
+                </div>
+                <div dir="auto">
+                  <span id="n3"><a href="/Nicole"><span>Nicole Bailey</span></a><span> and 5 others followed you</span></span>
+                  <span aria-hidden="true">·</span>
+                  <span><span>Dec 8</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article>
+          <div>
+            <div class="x-middot-group">
+              <a href="/replyer"><div>Reply Author</div></a>
+              <a href="/replyer"><span dir="ltr">@replyer</span></a>
+              <span><a href="/replyer/status/9" data-base-ui-tooltip-trigger="">2h</a></span>
+            </div>
+          </div>
+          <div>Replying to <a class="x-link" href="/rxliuli"><span dir="ltr">@rxliuli</span></a></div>
+          <div class="letterforms-chirp" dir="auto"><span>A real reply inside notifications.</span></div>
+        </article>
+      </main>
+    `
+    const blocks = extractBlocks(document.body, { skipSelectors })
+    expect(blocks.map((b) => b.text)).toEqual([
+      'My English post preview in notifications.',
+      'A real reply inside notifications.',
+    ])
+  })
+
+  it('skips new X (XDS) follower bio Grok bar, subpage back headers, and Grok composer placeholder/splash heading', () => {
+    const followersSkip = matchRulesForUrl(builtinRules, 'x.com', '/x/followers').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div>
+          <div>
+            <div><button type="button" aria-label="Back"><span><svg data-icon="icon-arrow-left"></svg></span></button></div>
+            <h2>Post activity</h2>
+            <div><button type="button">Sort</button></div>
+          </div>
+        </div>
+        <div role="link" data-href="/someone">
+          <div>
+            <a href="/someone"><div class="x-avatar"></div></a>
+            <div>
+              <div>
+                <div><a href="/someone"><div>Some Author</div></a><a href="/someone"><span dir="ltr">@someone</span></a></div>
+                <button type="button">Follow</button>
+              </div>
+              <div><span><svg data-icon="icon-logo-grok"></svg></span><span>Translated from Japanese</span></div>
+              <div dir="auto"><span>A tiny witness in a translated bio.</span></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: followersSkip }).map((b) => b.text)).toEqual([
+      'A tiny witness in a translated bio.',
+    ])
+
+    const grokSkip = matchRulesForUrl(builtinRules, 'x.com', '/i/grok').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <h1><span><span aria-hidden="true"><span>What</span><span class="grok-rolling-swap"><span> should we explore?</span></span></span><span>What should we explore?</span></span></h1>
+        <div>
+          <div contenteditable="true" data-lexical-editor="true" role="textbox"></div>
+          <div aria-hidden="true"><p>Ask anything</p></div>
+        </div>
+        <div class="grok-answer"><p>Here is Grok's actual response paragraph.</p></div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: grokSkip }).map((b) => b.text)).toEqual([
+      "Here is Grok's actual response paragraph.",
+    ])
+  })
+
+  it('skips new X (XDS) Grok embedded post card header/date, thinking trace rows, and Sources domain badge', () => {
+    const skip = matchRulesForUrl(builtinRules, 'x.com', '/i/grok/c/example-conversation').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div role="region" aria-label="Conversation">
+          <a class="x-link" href="/syhily/status/2130435740513583538">
+            <div class="flex min-w-0 items-center gap-2">
+              <div class="x-avatar"><img alt="Yufan Sheng profile picture"></div>
+              <div class="flex min-w-0 flex-wrap items-center gap-1">
+                <div dir="auto">Yufan Sheng</div>
+                <span dir="ltr">@syhily</span>
+                <div>· Dec 9</div>
+              </div>
+            </div>
+            <div dir="auto">Embedded post body that should still translate.</div>
+          </a>
+          <button type="button"><span>Thought for 9s</span></button>
+          <div class="grok-trace-row-enter"><p>Thinking about your request</p></div>
+          <div class="grok-trace-row-enter"><p><span>Reading thread <span>2130435740513583538</span></span></p></div>
+          <div class="grok-trace-row-enter"><p><span>Searched X for “query”</span><span><span>x.com</span></span></p></div>
+          <ul><li data-streamdown="list-item">Grok answer summary bullet that should translate.</li></ul>
+        </div>
+        <aside aria-label="Sources">
+          <div><h2>Sources</h2><button type="button" aria-label="Close"></button></div>
+          <a class="x-link" href="https://example.com/article" target="_blank" rel="noopener noreferrer nofollow">
+            <span><span><img alt=""></span><span>Example</span></span>
+            <span dir="auto">Example article headline</span>
+            <span dir="auto">Example snippet description.</span>
+          </a>
+        </aside>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: skip }).map((b) => b.text)).toEqual([
+      'Embedded post body that should still translate.',
+      'Grok answer summary bullet that should translate.',
+      'Example article headline\n            Example snippet description.',
+    ])
+  })
 })
 
 describe('builtin rules.txt — new Reddit runs in exclude mode', () => {
