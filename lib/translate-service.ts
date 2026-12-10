@@ -7,6 +7,7 @@ import {
   stripCodeFence,
   unescapeSegmentText,
 } from './segments'
+import type { SetCachedOptions } from './cache'
 import { EXPANSION_RATIO } from './translator'
 
 /**
@@ -22,7 +23,12 @@ export const MAX_CHARS_PER_TEXT = 4000
 
 export interface TranslateServiceConfig {
   getCached: (text: string, lang: string) => Promise<string | undefined>
-  setCached: (text: string, lang: string, translated: string) => Promise<void>
+  setCached: (
+    text: string,
+    lang: string,
+    translated: string,
+    options?: SetCachedOptions,
+  ) => Promise<void>
   translator: (texts: string[], lang: string) => Promise<string[]>
   batchWindowMs: number
   maxBatchSize: number
@@ -31,6 +37,9 @@ export interface TranslateServiceConfig {
   // pieces (see splitTextForRequest). Segment-encoded texts (lib/segments.ts)
   // opt out: a cut inside an <i> tag makes decodeSegments drop the paragraph.
   splitLongTexts?: boolean
+  /** Optional default post-processor applied to each item's upstream output
+   * before caching and resolving (e.g. `guardSegmentOutput`). */
+  transformOutput?: (input: string, output: string) => string
   onAfterFlush?: () => void
 }
 
@@ -50,11 +59,16 @@ export interface TranslateService {
   translate: (text: string, lang: string, opts?: TranslateItemOptions) => Promise<string>
 }
 
+interface PieceResult {
+  translated: string
+  cacheable: boolean
+}
+
 interface PendingItem {
   text: string
   cacheKeyPrefix: string
   transformOutput?: (input: string, output: string) => string
-  resolve: (translated: string) => void
+  resolve: (result: PieceResult) => void
   reject: (err: Error) => void
 }
 
@@ -212,6 +226,19 @@ function svcDebugTime(label: string): (msg: string) => void {
   return log
 }
 
+function cacheTranslation(
+  setCached: TranslateServiceConfig['setCached'],
+  cacheKey: string,
+  sourceText: string,
+  lang: string,
+  translated: string,
+): Promise<void> {
+  const isNoop = translated.trim().toLowerCase() === sourceText.trim().toLowerCase()
+  return isNoop
+    ? setCached(cacheKey, lang, translated, { noop: true })
+    : setCached(cacheKey, lang, translated)
+}
+
 export function createTranslateService(config: TranslateServiceConfig): TranslateService {
   const queues = new Map<string, BatchQueue>()
 
@@ -256,15 +283,16 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
         const cachedPrefixes = new Set<string>()
         for (const item of textToItems.get(text)!) {
           const finalOut = item.transformOutput ? item.transformOutput(text, out) : out
-          if (
-            !cachedPrefixes.has(item.cacheKeyPrefix) &&
-            finalOut.trim() &&
-            finalOut.toLowerCase() !== text.toLowerCase()
-          ) {
+          const rejectedByTransform =
+            item.transformOutput !== undefined &&
+            finalOut === text &&
+            out !== text
+          const cacheable = Boolean(out.trim() && finalOut.trim() && !rejectedByTransform)
+          if (!cachedPrefixes.has(item.cacheKeyPrefix) && cacheable) {
             cachedPrefixes.add(item.cacheKeyPrefix)
-            config.setCached(item.cacheKeyPrefix + text, lang, finalOut)
+            cacheTranslation(config.setCached, item.cacheKeyPrefix + text, text, lang, finalOut)
           }
-          item.resolve(finalOut)
+          item.resolve({ translated: finalOut, cacheable })
         }
       }
       config.onAfterFlush?.()
@@ -289,8 +317,8 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
     lang: string,
     cacheKeyPrefix: string,
     transformOutput?: (input: string, output: string) => string,
-  ): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
+  ): Promise<PieceResult> {
+    return new Promise<PieceResult>((resolve, reject) => {
       let q = queues.get(lang)
       if (!q) {
         q = { pending: [], pendingChars: 0, timer: null }
@@ -322,6 +350,7 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
     opts?: TranslateItemOptions,
   ): Promise<string> {
     const cacheKeyPrefix = opts?.cacheKeyPrefix ?? ''
+    const transformOutput = opts?.transformOutput ?? config.transformOutput
     const itemPieceLimit =
       opts?.splitLongTexts === false
         ? Number.POSITIVE_INFINITY
@@ -330,16 +359,19 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
           : defaultPieceLimit
     const pieces = splitTextForRequest(text, itemPieceLimit)
     if (pieces.length === 1) {
-      return enqueuePiece(pieces[0], lang, cacheKeyPrefix, opts?.transformOutput)
+      return (await enqueuePiece(pieces[0], lang, cacheKeyPrefix, transformOutput)).translated
     }
-    const translated = await Promise.all(
-      pieces.map((piece) => enqueuePiece(piece, lang, cacheKeyPrefix, opts?.transformOutput)),
+    const pieceResults = await Promise.all(
+      pieces.map((piece) => enqueuePiece(piece, lang, cacheKeyPrefix, transformOutput)),
     )
-    const joined = joinTranslatedPieces(pieces, translated)
+    const joined = joinTranslatedPieces(
+      pieces,
+      pieceResults.map((r) => r.translated),
+    )
     // flush caches the pieces individually; cache the joined result as well so
     // a repeat of the original text doesn't re-request every piece.
-    if (joined.trim() && joined.toLowerCase() !== text.toLowerCase()) {
-      config.setCached(cacheKeyPrefix + text, lang, joined)
+    if (pieceResults.every((r) => r.cacheable) && joined.trim()) {
+      cacheTranslation(config.setCached, cacheKeyPrefix + text, text, lang, joined)
     }
     return joined
   }
@@ -360,7 +392,12 @@ export function createTranslateService(config: TranslateServiceConfig): Translat
 
 export interface BatchTranslateConfig {
   getCached: (text: string, lang: string) => Promise<string | undefined>
-  setCached: (text: string, lang: string, translated: string) => Promise<void>
+  setCached: (
+    text: string,
+    lang: string,
+    translated: string,
+    options?: SetCachedOptions,
+  ) => Promise<void>
   translate: (texts: string[], lang: string) => Promise<string[]>
   maxBatchSize: number
   maxBatchChars?: number
@@ -477,16 +514,23 @@ export async function translateBatchTexts(
     throw e
   }
 
+  const cacheWrites: Promise<void>[] = []
   for (const item of sent) {
-    item.resolve(joinTranslatedPieces(item.pieces, item.translated))
+    const joined = joinTranslatedPieces(item.pieces, item.translated)
+    if (item.translated.every((t) => t.trim()) && joined.trim()) {
+      cacheWrites.push(
+        cacheTranslation(config.setCached, item.text, item.text, lang, joined).finally(() => {
+          item.resolve(joined)
+        }),
+      )
+    } else {
+      item.resolve(joined)
+    }
   }
+  await Promise.all(cacheWrites)
 
   for (const item of pending) {
-    const out = await item.promise
-    results[item.index] = out
-    if (out.trim() && out.toLowerCase() !== item.text.toLowerCase()) {
-      await config.setCached(item.text, lang, out)
-    }
+    results[item.index] = await item.promise
   }
   return results
 }
@@ -595,14 +639,15 @@ function emptiedPiece(decoded: string[], sources: string[]): number {
 }
 
 /**
- * Wraps a segment translator so tagless outputs that look like an
- * explanation rather than a translation (over 3x the source length, at any
- * length) are replaced by their input — an output equal to its input counts
- * as declined (see translateSegmentsVia) and is never cached. Everything
- * else is returned and cached: decodable output is written into the
- * existing nodes, the rest drives the structural rewrite — and a cached
- * output yields exactly the same result, so a reload doesn't re-request
- * paragraphs that needed a rewrite.
+ * Guards a segment translation output so empty responses or tagless outputs
+ * that look like an explanation rather than a translation (over 3x the source
+ * length, at any length) are replaced by their input — an output replaced by
+ * its input counts as declined (see translateSegmentsVia) and is never cached
+ * by createTranslateService (whereas a genuine upstream no-op is cached with a
+ * short no-op TTL). Everything else is returned and cached: decodable output is
+ * written into the existing nodes, the rest drives the structural rewrite — and
+ * a cached output yields exactly the same result, so a reload doesn't
+ * re-request paragraphs that needed a rewrite.
  */
 export function guardSegmentOutput(input: string, output: string): string {
   if (typeof output !== 'string' || !output.trim()) return input

@@ -587,6 +587,146 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
       'Example article headline\n            Example snippet description.',
     ])
   })
+
+  it('skips hover card display name and @handle while translating hover card bio', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/home')
+    document.body.innerHTML = `
+      <div data-base-ui-portal="">
+        <div class="flex flex-col gap-3 px-4 pb-4">
+          <div class="flex flex-col gap-4">
+            <div class="flex items-end justify-between gap-2">
+              <div><a href="/handle"><div class="x-avatar"></div></a></div>
+              <button type="button">Follow</button>
+            </div>
+            <div class="min-w-0 flex flex-col items-start">
+              <span><a href="/handle"><div>Display Name</div></a></span>
+              <span><a href="/handle"><span dir="ltr">@handle</span></a></span>
+            </div>
+          </div>
+          <div>Building open-source developer tools.</div>
+        </div>
+      </div>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'Building open-source developer tools.',
+    ])
+  })
+
+  it('skips post-header account labels (Parody account, Automated by, Paid partnership) and subsequent Replying to rows while translating tweet text', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/home')
+    document.body.innerHTML = `
+      <main>
+        <article>
+          <div class="flex flex-col gap-0.5">
+            <div>
+              <div class="x-middot-group">
+                <a href="/parody"><div>Parody User</div></a>
+                <a href="/parody"><span dir="ltr">@parody</span></a>
+              </div>
+            </div>
+            <div class="text-body text-secondary flex min-w-0 items-start gap-1">
+              <span><svg data-icon="icon-parody-account"></svg></span>
+              <a href="https://help.x.com/rules-and-policies/authenticity">Parody account</a>
+            </div>
+            <div>Replying to <a class="x-link" href="/someone"><span dir="ltr">@someone</span></a></div>
+            <div class="letterforms-chirp" lang="en" dir="auto"><span>Satirical tweet mentioning <a class="x-link" href="/someone"><span dir="ltr">@someone</span></a>.</span></div>
+            <div data-slot="embedded-tweet-frame" role="link" data-href="/quoted/status/1">
+              <article>
+                <div class="x-middot-group">
+                  <a href="/quoted"><div>Quoted User</div></a>
+                  <a href="/quoted"><span dir="ltr">@quoted</span></a>
+                </div>
+                <div class="letterforms-chirp" lang="en" dir="auto"><span>Quoted tweet with <a class="x-link" href="/someone"><span dir="ltr">@someone</span></a> still translates.</span></div>
+              </article>
+            </div>
+          </div>
+        </article>
+        <article>
+          <div class="flex flex-col gap-0.5">
+            <div>
+              <div class="x-middot-group">
+                <a href="/bot"><div>Helpful Bot</div></a>
+                <a href="/bot"><span dir="ltr">@helpfulbot</span></a>
+              </div>
+            </div>
+            <div>Automated by <a class="x-link" href="/owner"><span dir="ltr">@owner</span></a></div>
+            <div>Replying to <a class="x-link" href="/target"><span dir="ltr">@target</span></a></div>
+            <div class="letterforms-chirp" lang="en" dir="auto"><span>Automated status update body.</span></div>
+          </div>
+        </article>
+        <article>
+          <div data-anchor-to-hovered-child="">
+            <a href="/creator"><div>Creator</div></a>
+            <a href="/creator"><span dir="ltr">@creator</span></a>
+          </div>
+          <div class="letterforms-chirp" lang="en" dir="auto"><span>Sponsored post body still translates.</span></div>
+          <div><a href="https://help.x.com/rules-and-policies/paid-partnerships-policy">Paid partnership</a></div>
+        </article>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'Satirical tweet mentioning @someone.',
+      'Quoted tweet with @someone still translates.',
+      'Automated status update body.',
+      'Sponsored post body still translates.',
+    ])
+  })
+
+  it('skips profile sticky back bar without over-matching main column bio/posts, and still skips subpage wrapped back bar', () => {
+    const profileSkip = matchRulesForUrl(builtinRules, 'x.com', '/x').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div class="flex grow flex-col">
+          <div class="sticky">
+            <button type="button"><span><svg data-icon="icon-arrow-left"></svg></span></button>
+            <div><div>X</div><div>15.7K posts</div></div>
+          </div>
+          <div class="bio" dir="auto"><span>Profile bio text still translates.</span></div>
+          <div role="tablist"><button role="tab">Posts</button><button role="tab">Replies</button></div>
+          <article>
+            <div>
+              <div class="x-middot-group">
+                <a href="/X"><div>X</div></a>
+                <a href="/X"><span dir="ltr">@X</span></a>
+              </div>
+            </div>
+            <div class="letterforms-chirp" lang="en" dir="auto"><span>Profile timeline post still translates.</span></div>
+          </article>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: profileSkip }).map((b) => b.text)).toEqual([
+      'Profile bio text still translates.',
+      'Profile timeline post still translates.',
+    ])
+
+    const subpageSkip = matchRulesForUrl(builtinRules, 'x.com', '/x/followers').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div class="flex grow flex-col">
+          <div class="sticky">
+            <div><button type="button" aria-label="Back"><span><svg data-icon="icon-arrow-left"></svg></span></button></div>
+            <div><div>X</div><div>@X</div></div>
+          </div>
+          <div role="link" data-href="/follower1">
+            <div>
+              <a href="/follower1"><div class="x-avatar"></div></a>
+              <div>
+                <div>
+                  <div><a href="/follower1"><div>Follower One</div></a><a href="/follower1"><span dir="ltr">@follower1</span></a></div>
+                  <button type="button">Follow</button>
+                </div>
+                <div dir="auto"><span>Follower bio still translates.</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: subpageSkip }).map((b) => b.text)).toEqual([
+      'Follower bio still translates.',
+    ])
+  })
 })
 
 describe('builtin rules.txt — new Reddit runs in exclude mode', () => {

@@ -6,7 +6,6 @@ import { getCached, setCached, evictOldEntries } from '@/lib/cache'
 import {
   createTranslateService,
   guardSegmentOutput,
-  guardSegmentTranslator,
   translateBatchTexts,
   translateSegmentsVia,
   type TranslateService,
@@ -311,14 +310,15 @@ export default defineBackground(() => {
         maxBatchSize,
         maxBatchChars,
         getCached: (text, lang) => getCached(SEGMENT_CACHE_PREFIX + text, lang),
-        setCached: (text, lang, translated) =>
-          setCached(SEGMENT_CACHE_PREFIX + text, lang, translated),
-        translator: guardSegmentTranslator(async (texts, lang) => {
+        setCached: (text, lang, translated, options) =>
+          setCached(SEGMENT_CACHE_PREFIX + text, lang, translated, options),
+        translator: async (texts, lang) => {
           const settings = await getSettings()
           const result = await translate(texts, lang, settings, { segments: true })
           return result.texts
-        }),
+        },
         splitLongTexts: false,
+        transformOutput: guardSegmentOutput,
         onAfterFlush: () => evictOldEntries(),
       })
       segmentServices.set(provider, service)

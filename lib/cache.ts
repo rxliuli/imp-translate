@@ -3,17 +3,26 @@ import { type DBSchema, openDB, deleteDB, type IDBPDatabase } from 'idb'
 const DB_NAME = 'imp-translate'
 const DB_VERSION = 1
 
-const MAX_ENTRIES = 10000
-const MAX_AGE = 30 * 24 * 60 * 60 * 1000
+export const MAX_ENTRIES = 10000
+export const MAX_AGE = 30 * 24 * 60 * 60 * 1000
+export const NOOP_MAX_AGE = 24 * 60 * 60 * 1000
+export const LRU_TOUCH_INTERVAL = 60 * 60 * 1000
+
+export interface SetCachedOptions {
+  noop?: boolean
+}
+
+interface CacheEntry {
+  key: string
+  text: string
+  ts: number
+  noop?: boolean
+}
 
 interface CacheSchema extends DBSchema {
   translations: {
     key: string
-    value: {
-      key: string
-      text: string
-      ts: number
-    }
+    value: CacheEntry
     indexes: { ts: number }
   }
 }
@@ -36,14 +45,34 @@ function cacheKey(text: string, targetLang: string): string {
   return `${targetLang}:${text}`
 }
 
+async function touchEntry(
+  db: IDBPDatabase<CacheSchema>,
+  key: string,
+  expectedTs: number,
+  now: number,
+): Promise<void> {
+  const tx = db.transaction('translations', 'readwrite')
+  const current = await tx.store.get(key)
+  if (current && !current.noop && current.ts === expectedTs) {
+    await tx.store.put({ ...current, ts: now })
+  }
+  await tx.done
+}
+
 export async function getCached(
   text: string,
   targetLang: string,
 ): Promise<string | undefined> {
   const db = await getDB()
-  const entry = await db.get('translations', cacheKey(text, targetLang))
+  const key = cacheKey(text, targetLang)
+  const entry = await db.get('translations', key)
   if (!entry) return undefined
-  if (Date.now() - entry.ts > MAX_AGE) return undefined
+  const now = Date.now()
+  const maxAge = entry.noop ? NOOP_MAX_AGE : MAX_AGE
+  if (now - entry.ts > maxAge) return undefined
+  if (!entry.noop && now - entry.ts > LRU_TOUCH_INTERVAL) {
+    void touchEntry(db, key, entry.ts, now).catch(() => {})
+  }
   return entry.text
 }
 
@@ -51,13 +80,16 @@ export async function setCached(
   text: string,
   targetLang: string,
   translated: string,
+  options?: SetCachedOptions,
 ): Promise<void> {
   const db = await getDB()
-  await db.put('translations', {
+  const entry: CacheEntry = {
     key: cacheKey(text, targetLang),
     text: translated,
     ts: Date.now(),
-  })
+  }
+  if (options?.noop) entry.noop = true
+  await db.put('translations', entry)
 }
 
 export async function clearCache(): Promise<void> {
@@ -65,9 +97,10 @@ export async function clearCache(): Promise<void> {
   await db.clear('translations')
 }
 
-export async function evictOldEntries(): Promise<void> {
+export async function evictOldEntries(maxEntries = MAX_ENTRIES): Promise<void> {
   const db = await getDB()
-  const cutoff = Date.now() - MAX_AGE
+  const now = Date.now()
+  const cutoff = now - MAX_AGE
   const tx = db.transaction('translations', 'readwrite')
   const index = tx.store.index('ts')
   let cursor = await index.openCursor(IDBKeyRange.upperBound(cutoff))
@@ -76,14 +109,26 @@ export async function evictOldEntries(): Promise<void> {
     cursor = await cursor.continue()
   }
 
-  const count = await tx.store.count()
-  if (count > MAX_ENTRIES) {
-    let excess = count - MAX_ENTRIES
-    let oldest = await index.openCursor()
-    while (oldest && excess > 0) {
-      await oldest.delete()
-      excess--
-      oldest = await oldest.continue()
+  let count = await tx.store.count()
+  if (count > maxEntries) {
+    const noopCutoff = now - NOOP_MAX_AGE
+    let noopCursor = await index.openCursor(IDBKeyRange.upperBound(noopCutoff))
+    while (noopCursor) {
+      if (noopCursor.value.noop === true) {
+        await noopCursor.delete()
+        count--
+      }
+      noopCursor = await noopCursor.continue()
+    }
+
+    if (count > maxEntries) {
+      let excess = count - maxEntries
+      let oldest = await index.openCursor()
+      while (oldest && excess > 0) {
+        await oldest.delete()
+        excess--
+        oldest = await oldest.continue()
+      }
     }
   }
 

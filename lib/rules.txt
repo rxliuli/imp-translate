@@ -274,7 +274,8 @@ x.com##:has(+ [data-testid="tweetText"])
 !   - [role="status"]: built-in translation feedback status ("Rate this translation:" / post-vote confirmation)
 !   - article div:has(> [style*="--facepile-face-size"]) + div: /notifications event header (actor names, "liked your post" / "reposted your reply" / "followed you", "· 30m" timestamp); leaves the .letterforms-chirp post preview below it translatable
 !   - article a[href^="/i/timeline?notification_id="]: grouped notification "Show all" link
-!   - div:has(> .x-middot-group) + div:not(.letterforms-chirp)...: "Replying to @user" line
+!   - div:has(> .x-middot-group) ~ div:not(.letterforms-chirp)...: post-header account labels ("Parody account", "Automated by @user") and "Replying to @user" lines
+!   - article a[href^="https://help.x.com/rules-and-policies/paid-partnerships-policy"]: "Paid partnership" label
 !   - [data-media-upload-dropzone]: inline post/reply composer chrome (including collapsed "Replying to @user" label)
 !   - a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]: link-card domain caption ("From nytimes.com")
 !   - [data-slot="xds-context-menu-trigger"]: video player overlay (controls, duration, media attribution)
@@ -289,28 +290,30 @@ x.com##div:has(> span > svg[data-icon="icon-logo-grok"])
 x.com##article [role="status"]
 x.com##article div:has(> [style*="--facepile-face-size"]) + div
 x.com##article a[href^="/i/timeline?notification_id="]
-x.com##article div:has(> .x-middot-group) + div:not(.letterforms-chirp):has(> a.x-link > span[dir="ltr"])
+x.com##article div:has(> .x-middot-group) ~ div:not(.letterforms-chirp):not(:has(.letterforms-chirp)):has(a.x-link > span[dir="ltr"], a[href*="help.x.com/rules-and-policies/"])
+x.com##article a[href^="https://help.x.com/rules-and-policies/paid-partnerships-policy"]
 x.com##[data-media-upload-dropzone]
 x.com##article a[href^="https://t.co/"]:has(img) + a[href^="https://t.co/"]
 x.com##article [data-slot="xds-context-menu-trigger"]
 x.com##article span:has(> svg[data-icon="icon-logo-x"])
 ! Global chrome: left nav (legacy header[role="banner"], new <nav> + compose CTA),
 ! sticky page headers (.x-page-header-surface, profile/subpage back bar, tablists),
-! the visually hidden keyboard-shortcuts heading, link-card domains, and in user
-! cells (Who to follow, followers/following) the name/handle + "X follows" rows —
-! the bio still translates.
+! the visually hidden keyboard-shortcuts heading, link-card domains, user hover
+! card name/handle headers ([data-base-ui-portal]), and in user cells (Who to
+! follow, followers/following) the name/handle + "X follows" rows — bios still translate.
 x.com##header[role="banner"]
 x.com##nav
 x.com###sidebar-compose-post
 x.com##.x-page-header-surface
 x.com##[role="tablist"]
 x.com##main div:has(> button > span > svg[data-icon="icon-arrow-left"])
-x.com##main div:has(> div > button > span > svg[data-icon="icon-arrow-left"])
+x.com##main div:not(:has(article, [role="tablist"])):has(> div > button > span > svg[data-icon="icon-arrow-left"])
 x.com##h2:has(a[href="/i/keyboard_shortcuts"])
 x.com##[data-testid="card.layoutSmall.detail"]
 x.com##[data-testid="UserCell"] a
 x.com##[role="link"][data-href] a:has(> .x-avatar) + div > div:first-child
 x.com##[role="link"][data-href] div:has(> svg[data-icon="icon-person-fill"])
+x.com##[data-base-ui-portal] div:has(> div > a > .x-avatar) + div
 ! Right rail / explore: section headings ("What's happening", "Who to follow",
 ! "Today's News", "Search filters"), Premium promo card, search filter radio
 ! groups, Advanced search link, and sidebar Who to follow / trend metadata.

@@ -964,23 +964,29 @@ describe('segment translation', () => {
   })
 
   // The background's segment pipeline: translate service (with a cache) over
-  // the guarded provider translator, fed by translateSegmentsVia.
+  // the provider translator with guardSegmentOutput, fed by translateSegmentsVia.
   async function setupCached(settings: Settings) {
     const { translate } = await import('./translator')
-    const { createTranslateService, translateSegmentsVia, guardSegmentTranslator } =
+    const { createTranslateService, translateSegmentsVia, guardSegmentOutput } =
       await import('./translate-service')
     const cache = new Map<string, string>()
+    const setCached = vi.fn(
+      async (text: string, lang: string, out: string, _options?: { noop?: boolean }) => {
+        cache.set(`${lang}:${text}`, out)
+      },
+    )
     const service = createTranslateService({
       getCached: async (text, lang) => cache.get(`${lang}:${text}`),
-      setCached: async (text, lang, out) => void cache.set(`${lang}:${text}`, out),
-      translator: guardSegmentTranslator(
-        async (texts, lang) => (await translate(texts, lang, settings, { segments: true })).texts,
-      ),
+      setCached,
+      translator: async (texts, lang) =>
+        (await translate(texts, lang, settings, { segments: true })).texts,
+      transformOutput: guardSegmentOutput,
       batchWindowMs: 1,
       maxBatchSize: 20,
     })
     return {
       cache,
+      setCached,
       run: (segments: string[]) =>
         translateSegmentsVia(segments, 'zh', (encoded, lang) => service.translate(encoded, lang)),
     }
@@ -1044,20 +1050,31 @@ describe('segment translation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('an echoed or explanation output is not cached', async () => {
+  it('an explanation output is not cached, while an echoed output is cached as noop', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     fetchMock
-      .mockResolvedValueOnce(mockGoogleResponse([PARA_ENCODED]))
       .mockResolvedValueOnce(mockGoogleResponse(['This is a phrase about a car that is red.']))
       .mockResolvedValueOnce(mockGoogleResponse(['红色的汽车']))
-    const { cache, run } = await setupCached(googleSettings)
-    expect((await run(PARA)).html).toBeNull()
+    const { cache, setCached, run } = await setupCached(googleSettings)
     expect((await run(PARA)).html).toBeNull()
     expect(cache.size).toBe(0)
+    expect(setCached).not.toHaveBeenCalled()
     expect((await run(PARA)).html).toBe('红色的汽车')
     expect(cache.size).toBe(1)
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(setCached).toHaveBeenCalledWith(PARA_ENCODED, 'zh', '红色的汽车')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // Genuine echoed segment output is cached with { noop: true } and replays without re-fetching.
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValueOnce(mockGoogleResponse([PARA_ENCODED]))
+    const noopSetup = await setupCached(googleSettings)
+    expect((await noopSetup.run(PARA)).html).toBeNull()
+    expect(noopSetup.setCached).toHaveBeenCalledWith(PARA_ENCODED, 'zh', PARA_ENCODED, {
+      noop: true,
+    })
+    expect((await noopSetup.run(PARA)).html).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   function mockBing(reply: (text: string) => string) {
