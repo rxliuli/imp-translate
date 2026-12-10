@@ -546,9 +546,9 @@ test('gives up when a hostile page continuously strips bilingual translations', 
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await page.goto(`${baseURL}/incremental-dom-loop`)
   await page.waitForLoadState('domcontentloaded')
@@ -559,7 +559,7 @@ test('gives up when a hostile page continuously strips bilingual translations', 
   await expect
     .poll(
       () =>
-        warnings.find((w) =>
+        debugLogs.find((w) =>
           w.includes('translation keeps being removed by the page'),
         ),
       { timeout: 15000 },
@@ -568,7 +568,7 @@ test('gives up when a hostile page continuously strips bilingual translations', 
   // Once it gives up, it stops fighting the page and logs only once.
   await page.waitForTimeout(1000)
   expect(
-    warnings.filter((w) => w.includes('translation keeps being removed by the page')),
+    debugLogs.filter((w) => w.includes('translation keeps being removed by the page')),
   ).toHaveLength(1)
   await expect(page.locator('#strip-loop .imp-translate-result')).toHaveCount(0)
 })

@@ -382,9 +382,9 @@ test('replace mode rebuilds a paragraph whose segments cannot be mapped back', a
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await openPage(page, `${baseURL}/replace-rewrite`)
   await configureMockProvider(page, baseURL)
@@ -413,7 +413,7 @@ test('replace mode rebuilds a paragraph whose segments cannot be mapped back', a
   await expect(link).toHaveText('[翻译]the guide')
   await expect
     .poll(() =>
-      warnings.find(
+      debugLogs.find(
         (w) =>
           w.includes('[imp-translate] replace mode: structural rewrite of <p> "REWRITE') &&
           w.includes("empty segment for 'REWRITE: please read'") &&
@@ -496,9 +496,9 @@ test('replace mode rewrites a block as plain text when the engine drops every ta
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await openPage(page, `${baseURL}/replace-rewrite`)
   await configureMockProvider(page, baseURL)
@@ -516,7 +516,7 @@ test('replace mode rewrites a block as plain text when the engine drops every ta
   await expect(page.locator(RESULT)).toHaveCount(0)
   await expect
     .poll(() =>
-      warnings.find(
+      debugLogs.find(
         (w) =>
           w.includes('structural rewrite of <p> "DROPTAGS') &&
           w.includes('engine dropped all tags'),
@@ -533,9 +533,9 @@ test('replace mode gives up on a block whose page keeps undoing the rewrite', as
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await openPage(page, `${baseURL}/replace-rewrite-loop`)
   await configureMockProvider(page, baseURL)
@@ -545,12 +545,12 @@ test('replace mode gives up on a block whose page keeps undoing the rewrite', as
   await startTranslation(page)
 
   await expect
-    .poll(() => warnings.find((w) => w.includes('giving up on <p> "REWRITE loop')), {
+    .poll(() => debugLogs.find((w) => w.includes('giving up on <p> "REWRITE loop')), {
       timeout: 20000,
     })
     .toBeTruthy()
   expect(
-    warnings.filter((w) => w.includes('structural rewrite of <p> "REWRITE loop')),
+    debugLogs.filter((w) => w.includes('structural rewrite of <p> "REWRITE loop')),
   ).toHaveLength(3)
   const p = page.locator('#loop')
   await expect(p).toHaveAttribute('data-imp-fallback', 'rewrite-loop')
@@ -558,7 +558,7 @@ test('replace mode gives up on a block whose page keeps undoing the rewrite', as
   // And it stays that way.
   await page.waitForTimeout(1500)
   await expect(p).not.toContainText('[翻译]')
-  expect(warnings.filter((w) => w.includes('giving up'))).toHaveLength(1)
+  expect(debugLogs.filter((w) => w.includes('giving up'))).toHaveLength(1)
 })
 
 // Regression: Google Calendar's Soy htmlToNodes replaces #text nodes of titles
@@ -614,9 +614,9 @@ test('replace mode gives up when a hostile page continuously resets replaced tex
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await openPage(page, `${baseURL}/incremental-dom-loop`)
   await configureMockProvider(page, baseURL)
@@ -627,7 +627,7 @@ test('replace mode gives up when a hostile page continuously resets replaced tex
   await expect
     .poll(
       () =>
-        warnings.find((w) =>
+        debugLogs.find((w) =>
           w.includes('replaced text keeps being reset by the page'),
         ),
       { timeout: 15000 },
@@ -635,7 +635,7 @@ test('replace mode gives up when a hostile page continuously resets replaced tex
     .toBeTruthy()
   await page.waitForTimeout(1000)
   expect(
-    warnings.filter((w) => w.includes('replaced text keeps being reset by the page')),
+    debugLogs.filter((w) => w.includes('replaced text keeps being reset by the page')),
   ).toHaveLength(1)
   await expect(page.locator('#strip-loop')).toHaveText(
     'This paragraph keeps having its translation stripped by a hostile page.',
@@ -647,9 +647,9 @@ test('imp provider batches plain and segment blocks into one POST, skips noop fa
   baseURL,
 }) => {
   const page = await context.newPage()
-  const warnings: string[] = []
+  const debugLogs: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'warning') warnings.push(msg.text())
+    if (msg.type() === 'debug') debugLogs.push(msg.text())
   })
   await openPage(page, `${baseURL}/replace-cost-guards`)
   await configureMockImpProvider(page, baseURL)
@@ -670,7 +670,7 @@ test('imp provider batches plain and segment blocks into one POST, skips noop fa
 
   // Wait until the live ticker trips the dynamic-churn give-up guard.
   await expect
-    .poll(() => warnings.find((w) => w.includes('text keeps changing too frequently')), {
+    .poll(() => debugLogs.find((w) => w.includes('text keeps changing too frequently')), {
       timeout: 20000,
     })
     .toBeTruthy()

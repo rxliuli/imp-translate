@@ -486,7 +486,7 @@ export default defineUnlistedScript(() => {
   // mode (on the block element, or a virtual block's container).
   function fallbackToBilingual(blocks: TranslatableBlock[], reason: string) {
     for (const block of blocks) {
-      console.warn(`[imp-translate] replace mode: bilingual fallback for ${describeBlock(block)}: ${reason}`)
+      console.debug(`[imp-translate] replace mode: bilingual fallback for ${describeBlock(block)}: ${reason}`)
       if (devMode) block.element.setAttribute('data-imp-fallback', 'bilingual')
     }
     translateAsBilingual(blocks)
@@ -676,7 +676,7 @@ export default defineUnlistedScript(() => {
       // rewrites again): give up and leave the page's text.
       if (!rewriteGaveUp.has(owner)) {
         rewriteGaveUp.add(owner)
-        console.warn(
+        console.debug(
           `[imp-translate] replace mode: giving up on ${describeBlock(block)}: rewritten more than ${MAX_REWRITES} times, the page keeps changing it`,
         )
       }
@@ -691,14 +691,14 @@ export default defineUnlistedScript(() => {
     if (!rec) {
       // The run's nodes moved meanwhile: keep the page's text, and let a
       // later rescan/recheck pick the block up again.
-      console.warn(
+      console.debug(
         `[imp-translate] replace mode: structural rewrite of ${describeBlock(block)} skipped: block structure changed`,
       )
       unmarkBlock(block)
       discardSelfMutations()
       return
     }
-    console.warn(
+    console.debug(
       `[imp-translate] replace mode: structural rewrite of ${describeBlock(block)}: ${reason} | engine html: ${html.slice(0, 200)}`,
     )
     if (block.nodes) {
@@ -1187,7 +1187,7 @@ export default defineUnlistedScript(() => {
         if (!noteRecovery(el)) {
           if (!recoveryGaveUp.has(el)) {
             recoveryGaveUp.add(el)
-            console.warn(
+            console.debug(
               `[imp-translate] giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": translation keeps being removed by the page`,
             )
           }
@@ -1209,7 +1209,7 @@ export default defineUnlistedScript(() => {
         if (!noteRecovery(el)) {
           if (!recoveryGaveUp.has(el)) {
             recoveryGaveUp.add(el)
-            console.warn(
+            console.debug(
               `[imp-translate] replace mode: giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": replaced text keeps being reset by the page`,
             )
           }
@@ -1221,7 +1221,7 @@ export default defineUnlistedScript(() => {
         continue
       }
       if (storedText !== currentText && !noteDynamicRetranslation(el, storedText, currentText)) {
-        console.warn(
+        console.debug(
           `[imp-translate] giving up on <${el.tagName.toLowerCase()}> "${currentText.slice(0, 40)}": text keeps changing too frequently`,
         )
         restoreReplacements(el)
@@ -1251,7 +1251,7 @@ export default defineUnlistedScript(() => {
         if (!noteRecovery(state.nodes[0])) {
           if (!recoveryGaveUp.has(state.nodes[0])) {
             recoveryGaveUp.add(state.nodes[0])
-            console.warn(
+            console.debug(
               `[imp-translate] giving up on <${state.container.tagName.toLowerCase()} (run)> "${state.text.slice(0, 40)}": translation keeps being removed by the page`,
             )
           }
@@ -1276,7 +1276,7 @@ export default defineUnlistedScript(() => {
         if (!noteRecovery(state.nodes[0])) {
           if (!recoveryGaveUp.has(state.nodes[0])) {
             recoveryGaveUp.add(state.nodes[0])
-            console.warn(
+            console.debug(
               `[imp-translate] replace mode: giving up on <${state.container.tagName.toLowerCase()} (run)> "${currentText.slice(0, 40)}": replaced text keeps being reset by the page`,
             )
           }
@@ -1288,7 +1288,7 @@ export default defineUnlistedScript(() => {
         currentText !== state.text &&
         !noteDynamicRetranslation(state.nodes[0], state.text, currentText)
       ) {
-        console.warn(
+        console.debug(
           `[imp-translate] giving up on <${state.container.tagName.toLowerCase()} (run)> "${currentText.slice(0, 40)}": text keeps changing too frequently`,
         )
         restoreOwner(state.nodes[0])
