@@ -612,6 +612,62 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
     ])
   })
 
+  it('skips dropdown/context menus, search autocomplete listboxes, and tooltips in portals while keeping hover card bios and tweet bodies', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/home')
+    document.body.innerHTML = `
+      <main>
+        <article>
+          <div class="letterforms-chirp" lang="en" dir="auto"><span>A regular post that should translate.</span></div>
+        </article>
+      </main>
+      <div data-base-ui-portal="">
+        <div role="presentation">
+          <div role="menu" data-slot="xds-menu-content">
+            <div role="menuitem" data-slot="xds-menu-item"><div>Not interested in this post</div></div>
+            <div role="menuitem" data-slot="xds-menu-item"><div>Follow @oldfatfox</div></div>
+            <div role="menuitem" data-slot="xds-menu-item"><div>Add/remove from Lists</div></div>
+            <div role="menuitem" data-slot="xds-menu-item"><div>Mute @oldfatfox</div></div>
+            <div role="menuitem" data-slot="xds-menu-item"><div>Embed post</div></div>
+            <div role="menuitem" data-slot="xds-menu-item"><div>Report post</div></div>
+          </div>
+        </div>
+      </div>
+      <div data-base-ui-portal="">
+        <div role="presentation" data-slot="xds-combobox-content">
+          <div role="listbox" data-slot="xds-combobox-list" aria-label="Search results">
+            <div><p>Try searching for people, lists, or keywords</p></div>
+            <div role="option" data-slot="xds-combobox-item"><div>JavaScript Daily</div></div>
+          </div>
+        </div>
+      </div>
+      <div data-base-ui-portal="">
+        <div role="presentation">
+          <div class="rounded-[14px] bg-(--x-tooltip-bg) text-(--x-tooltip-fg)">Explain this post</div>
+        </div>
+      </div>
+      <div role="tooltip">Legacy tooltip text</div>
+      <div id="layers">
+        <div role="menu" data-testid="Dropdown">
+          <div role="menuitem"><span>Not interested in this post</span></div>
+          <div role="menuitem"><span>Report post</span></div>
+        </div>
+      </div>
+      <div data-base-ui-portal="">
+        <div class="flex flex-col gap-3 px-4 pb-4">
+          <div class="flex flex-col gap-4">
+            <div><div><a href="/handle"><div class="x-avatar"></div></a></div><button type="button">Follow</button></div>
+            <div><span><a href="/handle"><div>Display Name</div></a></span><span><a href="/handle"><span dir="ltr">@handle</span></a></span></div>
+          </div>
+          <div>Hover card bio must still translate.</div>
+        </div>
+      </div>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'A regular post that should translate.',
+      'Hover card bio must still translate.',
+    ])
+  })
+
   it('skips post-header account labels (Parody account, Automated by, Paid partnership) and subsequent Replying to rows while translating tweet text', () => {
     const { skipSelectors } = matchRulesForUrl(builtinRules, 'x.com', '/home')
     document.body.innerHTML = `
@@ -707,6 +763,10 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
           <div class="sticky">
             <div><button type="button" aria-label="Back"><span><svg data-icon="icon-arrow-left"></svg></span></button></div>
             <div><div>X</div><div>@X</div></div>
+          </div>
+          <div class="sticky">
+            <div><button type="button" aria-label="Back"><span><svg data-icon="icon-chevron-left-md"></svg></span></button></div>
+            <h2>Post activity</h2>
           </div>
           <div role="link" data-href="/follower1">
             <div>
