@@ -549,7 +549,7 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
     ])
   })
 
-  it('skips new X (XDS) Grok embedded post card header/date, thinking trace rows, and Sources domain badge', () => {
+  it('skips new X (XDS) Grok embedded post card header/date, thinking trace rows, live ticker/shimmer status, inline citation chips, and Sources domain badge', () => {
     const skip = matchRulesForUrl(builtinRules, 'x.com', '/i/grok/c/example-conversation').skipSelectors
     document.body.innerHTML = `
       <main>
@@ -565,11 +565,34 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
             </div>
             <div dir="auto">Embedded post body that should still translate.</div>
           </a>
-          <button type="button"><span>Thought for 9s</span></button>
-          <div class="grok-trace-row-enter"><p>Thinking about your request</p></div>
-          <div class="grok-trace-row-enter"><p><span>Reading thread <span>2130435740513583538</span></span></p></div>
-          <div class="grok-trace-row-enter"><p><span>Searched X for “query”</span><span><span>x.com</span></span></p></div>
-          <ul><li data-streamdown="list-item">Grok answer summary bullet that should translate.</li></ul>
+          <div data-quotable-message="msg1">
+            <div aria-label="Waiting for reply" role="status">
+              <span class="grok-shimmer-text">Thinking<span class="grok-shimmer-text-veil" aria-hidden="true"></span></span>
+            </div>
+            <div class="grok-trace-soft-enter">
+              <ul class="grok-trace-ticker">
+                <li aria-hidden="false" class="grok-trace-ticker-row">
+                  <span class="grok-shimmer-text">Browsing <span>https://github.com/stencil-hq/tern</span></span>
+                  <span>github.com</span>
+                </li>
+                <li aria-hidden="true" class="grok-trace-ticker-row">
+                  <span>View X Video</span>
+                </li>
+                <li aria-hidden="true" class="grok-trace-ticker-row">
+                  <span>Reading thread <span>2134555148286632428</span></span>
+                </li>
+              </ul>
+            </div>
+            <button type="button"><span>Thought for 9s</span></button>
+            <div class="grok-trace-row-enter"><p>Thinking about your request</p></div>
+            <div class="grok-trace-row-enter"><p><span>Reading thread <span>2130435740513583538</span></span></p></div>
+            <div class="grok-trace-row-enter"><p><span>Searched X for “query”</span><span><span>x.com</span></span></p></div>
+            <div class="grok-trace-soft-enter">
+              <p>Grok answer paragraph with inline citation.<a class="x-link" href="https://github.com/stencil-hq/tern" rel="noopener noreferrer nofollow" data-base-ui-click-trigger="">GitHub</a></p>
+              <ul><li data-streamdown="list-item">Grok answer summary bullet that should translate.</li></ul>
+            </div>
+          </div>
+          <p role="status">This chat won't appear in your history.</p>
         </div>
         <aside aria-label="Sources">
           <div><h2>Sources</h2><button type="button" aria-label="Close"></button></div>
@@ -583,8 +606,60 @@ describe('builtin rules.txt — X runs in exclude mode', () => {
     `
     expect(extractBlocks(document.body, { skipSelectors: skip }).map((b) => b.text)).toEqual([
       'Embedded post body that should still translate.',
+      'Grok answer paragraph with inline citation.',
       'Grok answer summary bullet that should translate.',
       'Example article headline\n            Example snippet description.',
+    ])
+  })
+
+  it('skips new X (XDS) Grok Usage and History modals while keeping Reply modal tweet content translatable', () => {
+    const skip = matchRulesForUrl(builtinRules, 'x.com', '/i/grok').skipSelectors
+    document.body.innerHTML = `
+      <div data-base-ui-portal="">
+        <div role="dialog" data-slot="xds-modal-surface">
+          <div data-slot="xds-modal-scroller">
+            <div data-slot="xds-modal-header"><h2>Usage</h2><button type="button" aria-label="Close"></button></div>
+            <div data-slot="xds-modal-body">
+              <div class="x-commerce">
+                <div>Weekly limit</div>
+                <div>0% used</div>
+                <div>Resets Dec 24, 7:06 PM</div>
+                <div>Extra usage credits</div>
+                <div>$0.00 remaining</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div data-base-ui-portal="">
+        <div role="dialog" data-slot="xds-modal-surface">
+          <div data-slot="xds-modal-scroller">
+            <div data-slot="xds-modal-header"><h2>History</h2><button type="button" aria-label="Close"></button></div>
+            <p data-slot="xds-modal-description" class="sr-only">Search your Grok conversations, or browse your images.</p>
+            <div role="tablist"><button role="tab">Chats</button><button role="tab">Media</button></div>
+            <ul>
+              <li><h2>Today</h2></li>
+              <li><a href="/i/grok/c/123"><span>Previous conversation title</span></a><span>3 minutes ago</span></li>
+              <li><h2>Older</h2></li>
+              <li><a href="/i/grok/c/456"><span>Older conversation title</span></a><span>Sep 28</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div data-base-ui-portal="">
+        <div role="dialog" data-slot="xds-modal-surface">
+          <div data-slot="xds-modal-scroller">
+            <div data-slot="xds-modal-header"><h2>Create post</h2><button type="button" aria-label="Close"></button></div>
+            <article>
+              <div class="x-middot-group"><a href="/author"><div>Author</div></a><a href="/author"><span dir="ltr">@author</span></a></div>
+              <div class="letterforms-chirp" lang="en" dir="auto"><span>Original post inside reply modal must still translate.</span></div>
+            </article>
+          </div>
+        </div>
+      </div>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: skip }).map((b) => b.text)).toEqual([
+      'Original post inside reply modal must still translate.',
     ])
   })
 
