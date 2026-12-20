@@ -3,6 +3,7 @@ import { extractBlocks } from './dom'
 import npmVistaReadme from './__fixtures__/npm-vista-readme.html?raw'
 import appleRejectionBr from './__fixtures__/apple-rejection-br.html?raw'
 import appleRejectionNewlines from './__fixtures__/apple-rejection-newlines.html?raw'
+import appleCompliancePreEmail from './__fixtures__/apple-compliance-pre-email.html?raw'
 import grokResponseParagraphs from './__fixtures__/grok-response-paragraphs.html?raw'
 import redditNotifications from './__fixtures__/reddit-notifications.html?raw'
 import githubIssuesList from './__fixtures__/github-issues-list.html?raw'
@@ -201,6 +202,57 @@ describe('App Store Connect rejection emails', () => {
     document.body.innerHTML = appleRejectionNewlines
     const { calls } = withGcsCounter(() => extractBlocks(document.body))
     expect(calls).toBeLessThan(35)
+  })
+
+  // Captured from Gmail rendering an Apple App Store Connect compliance notice
+  // (2026-12-20): greeting/closing use <p>, while the core message body sits in
+  // a <pre> styled with Helvetica sans-serif + white-space: pre-wrap purely to
+  // preserve \n\n breaks. Previously SKIP_TAGS skipped the entire <pre> body.
+  it('pre-paragraph email form: translates prose <pre> paragraphs alongside <p> greeting/closing', () => {
+    document.body.innerHTML = appleCompliancePreEmail
+    const blocks = extractBlocks(document.body)
+    const texts = blocks.map((b) => b.text)
+
+    expect(texts).toContain('Dear Jane Doe,')
+    expect(
+      texts.some((t) =>
+        t.startsWith('The information or attachments you provided were not sufficient enough'),
+      ),
+    ).toBe(true)
+    expect(texts).toContain('Make sure:')
+    expect(
+      texts.some(
+        (t) =>
+          t.includes('appleid.apple.com') &&
+          t.includes('\nThe information on the ID you provided') &&
+          t.includes('\nThe photo or scan is straight'),
+      ),
+    ).toBe(true)
+    expect(texts).toContain('If you have any questions, contact us.')
+    expect(texts).toContain('Regards,')
+    expect(texts).toContain('The App Store Team')
+
+    // Paragraphs inside <pre> must be segmented on blank lines, not merged.
+    expect(
+      texts.some(
+        (t) =>
+          t.includes('complete compliance check') && t.includes('appleid.apple.com'),
+      ),
+    ).toBe(false)
+    expect(blocks.length).toBe(9)
+  })
+
+  it('pre-paragraph email form: mutation count and getComputedStyle stay within budget', () => {
+    document.body.innerHTML = appleCompliancePreEmail
+    let blockCount = 0
+    const inserted = nodeCountDelta(document.body, () => {
+      blockCount = extractBlocks(document.body).length
+    })
+    expect(inserted).toBeLessThanOrEqual(blockCount)
+
+    document.body.innerHTML = appleCompliancePreEmail
+    const { calls } = withGcsCounter(() => extractBlocks(document.body))
+    expect(calls).toBeLessThan(65)
   })
 })
 

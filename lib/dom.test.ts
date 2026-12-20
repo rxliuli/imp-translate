@@ -2058,4 +2058,91 @@ describe('extractBlocks with translateChrome', () => {
       expect(tweet.textContent).toBe('Original Japanese heading\n\nOriginal Japanese body.')
     })
   })
+
+  describe('prose <pre> vs code <pre>', () => {
+    it('translates prose <pre> styled with pre-wrap and a proportional font, splitting blank-line paragraphs', () => {
+      document.body.innerHTML = `
+        <table><tr><td>
+          <p>Dear Jane Doe,</p>
+          <pre style="font-family: Helvetica, 'Lucida Grande', Arial, sans-serif; white-space: pre-wrap;">First compliance paragraph.
+
+Make sure:
+
+Visit <a href="https://appleid.apple.com">appleid.apple.com</a>.
+Second line in the same paragraph.</pre>
+          <p>Regards,</p>
+        </td></tr></table>
+      `
+      const blocks = extractBlocks(document.body)
+      expect(blocks.map((b) => b.text)).toEqual([
+        'Dear Jane Doe,',
+        'First compliance paragraph.',
+        'Make sure:',
+        'Visit appleid.apple.com.\nSecond line in the same paragraph.',
+        'Regards,',
+      ])
+    })
+
+    it('treats prose <pre> as a block child of <td> so single-child cells still split on blank lines', () => {
+      document.body.innerHTML = `
+        <table><tr><td>
+          <pre style="font-family: Arial, sans-serif; white-space: pre-wrap;">Paragraph one.\n\nParagraph two.</pre>
+        </td></tr></table>
+      `
+      const blocks = extractBlocks(document.body)
+      expect(blocks.map((b) => b.text)).toEqual(['Paragraph one.', 'Paragraph two.'])
+    })
+
+    it('is idempotent on rescan after translating a segmented prose <pre>', () => {
+      document.body.innerHTML = `
+        <pre style="font-family: Arial, sans-serif; white-space: pre-wrap;">Paragraph one.\n\nParagraph two.</pre>
+      `
+      const first = extractBlocks(document.body)
+      expect(first.map((b) => b.text)).toEqual(['Paragraph one.', 'Paragraph two.'])
+      for (const b of first) markTranslated(b.element)
+
+      expect(extractBlocks(document.body)).toEqual([])
+      expect(document.querySelectorAll('[data-imp-wrap]')).toHaveLength(2)
+    })
+
+    it('extracts prose <pre> without structural writes in replace mode', () => {
+      document.body.innerHTML = `
+        <pre style="font-family: Helvetica, Arial, sans-serif; white-space: pre-wrap;">First paragraph.\n\nSecond paragraph.</pre>
+      `
+      const blocks = extractBlocks(document.body, { noStructuralWrites: true })
+      expect(blocks).toHaveLength(1)
+      expect(blocks[0].element.tagName).toBe('PRE')
+      expect(blocks[0].text).toBe('First paragraph.\n\nSecond paragraph.')
+      expect(document.querySelectorAll('[data-imp-wrap]')).toHaveLength(0)
+    })
+
+    it('extracts dynamically added child inside prose <pre> while still skipping code <pre>', () => {
+      document.body.innerHTML = `
+        <pre style="font-family: Helvetica, sans-serif; white-space: pre-wrap;"><span id="prose-child">Updated compliance notice.</span></pre>
+        <pre style="white-space: pre-wrap;"><span id="code-child">const message = "hello world"</span></pre>
+      `
+      expect(extractBlocks(document.getElementById('prose-child')!).map((b) => b.text)).toEqual([
+        'Updated compliance notice.',
+      ])
+      expect(extractBlocks(document.getElementById('code-child')!)).toEqual([])
+    })
+
+    it('still skips code <pre> variants (default, monospace pre-wrap, non-wrapping, <code>, highlighter classes/containers)', () => {
+      document.body.innerHTML = `
+        <pre>const defaultCode = true</pre>
+        <pre style="white-space: pre-wrap;">const wrappedMonoDefault = true</pre>
+        <pre style="white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">const tailwindMono = true</pre>
+        <pre style="white-space: pre-wrap; font-family: 'Fira Code', sans-serif;">const firaCode = true</pre>
+        <pre style="white-space: pre; font-family: Helvetica, Arial, sans-serif;">non-wrapping preformatted table</pre>
+        <pre style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><code>const wrappedWithCodeTag = true</code></pre>
+        <pre style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><kbd>Ctrl+C</kbd></pre>
+        <pre class="hljs" style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><span>const hljsCode = true</span></pre>
+        <pre data-language="ts" style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><span>const attrCode = true</span></pre>
+        <pre role="code" style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><span>const roleCode = true</span></pre>
+        <div class="highlight"><pre style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><span>const highlightParent = true</span></pre></div>
+        <div class="mw-highlight"><pre style="white-space: pre-wrap; font-family: Helvetica, Arial, sans-serif;"><span>const wikiHighlight = true</span></pre></div>
+      `
+      expect(extractBlocks(document.body)).toEqual([])
+    })
+  })
 })

@@ -10,6 +10,10 @@ const appleRejectionBrFixture = readFileSync(
   resolve(__dirname, '../lib/__fixtures__/apple-rejection-br.html'),
   'utf-8',
 )
+const appleCompliancePreEmailFixture = readFileSync(
+  resolve(__dirname, '../lib/__fixtures__/apple-compliance-pre-email.html'),
+  'utf-8',
+)
 // React 19 page for replace-mode regressions; react-app.js is a prebuilt
 // bundle of react-app.src.jsx (rebuild command in that file).
 const reactAppHtml = readFileSync(resolve(__dirname, 'static/react-app.html'), 'utf-8')
@@ -279,6 +283,14 @@ const pages: Record<string, string> = {
 <head><title>Apple Rejection (br-br)</title></head>
 <body>
 ${appleRejectionBrFixture}
+</body>
+</html>`,
+  '/apple-compliance-pre': `<!DOCTYPE html>
+<html lang="en">
+<head><title>Apple Compliance Email (prose pre)</title></head>
+<body>
+${appleCompliancePreEmailFixture}
+<pre id="code-sample"><code>const shouldNotTranslate = "keep untouched";</code></pre>
 </body>
 </html>`,
   '/folder-class-toggle': `<!DOCTYPE html>

@@ -38,11 +38,57 @@ const BLANK_LINE_RE = /\n[^\S\n]*\n/
 // A full separator run: maximal whitespace stretch containing a blank line.
 const SEP_RUN_RE = /\s*\n[^\S\n]*\n\s*/
 
+// Tags unconditionally skipped regardless of styling. `<pre>` is handled
+// separately by `isSkippedPre` so code blocks stay skipped while prose
+// `<pre>` blocks (e.g. HTML email templates using `<pre>` with
+// `white-space: pre-wrap` and a proportional font) still translate.
 const SKIP_TAGS = new Set([
   'script', 'style', 'textarea', 'svg', 'template', 'noscript',
   'iframe', 'math', 'select', 'option', 'video', 'audio', 'canvas',
-  'pre', 'time',
+  'time',
 ])
+
+const CODE_PRE_CLASS_RE =
+  /(?:^|\s)(?:shiki|hljs|prism(?:js)?|prettyprint|source-?code|editor-colors|code-?block|highlight|chroma|rouge|codemirror|language-\S+|lang-\S+|brush:)(?:\s|$)/i
+const CODE_PRE_PARENT_SELECTOR = '.highlight, .mw-highlight'
+const WRAPPING_WHITE_SPACE = new Set(['pre-wrap', 'pre-line', 'normal', 'break-spaces'])
+const MONOSPACE_FONT_RE =
+  /\b(?:ui-)?monospace\b|\bmono\b|\bsfmono\b|jetbrains\s*mono|fira\s*(?:code|mono)|source\s*code|cascadia\s*(?:code|mono)|courier|consolas|menlo|monaco|inconsolata|lucida\s*console|iosevka|\bhack\b/i
+
+let preSkipCache: WeakMap<Element, boolean> | null = null
+
+function computeIsSkippedPre(el: Element): boolean {
+  if (el.querySelector('code, kbd, samp') !== null) return true
+  if (
+    el.getAttribute('role') === 'code' ||
+    el.hasAttribute('data-language') ||
+    el.hasAttribute('data-lang')
+  ) {
+    return true
+  }
+  const cls = typeof el.className === 'string' ? el.className : ''
+  if (cls && CODE_PRE_CLASS_RE.test(cls)) return true
+  if (el.parentElement?.matches(CODE_PRE_PARENT_SELECTOR)) return true
+
+  const style = getComputedStyle(el)
+  if (!WRAPPING_WHITE_SPACE.has(style.whiteSpace)) return true
+  if (!style.fontFamily || MONOSPACE_FONT_RE.test(style.fontFamily)) return true
+  return false
+}
+
+function isSkippedPre(el: Element): boolean {
+  const cached = preSkipCache?.get(el)
+  if (cached !== undefined) return cached
+  const result = computeIsSkippedPre(el)
+  preSkipCache?.set(el, result)
+  return result
+}
+
+function isSkippedTag(el: Element, tag = el.tagName.toLowerCase()): boolean {
+  if (SKIP_TAGS.has(tag)) return true
+  if (tag === 'pre') return isSkippedPre(el)
+  return false
+}
 
 const LEAF_BLOCK_TAGS = new Set([
   'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th',
@@ -112,7 +158,7 @@ function isInlineish(node: Node, mode: ButtonMode = 'off'): boolean {
   if (node.nodeType !== Node.ELEMENT_NODE) return false
   const el = node as Element
   const tag = el.tagName.toLowerCase()
-  if (SKIP_TAGS.has(tag)) return false
+  if (isSkippedTag(el, tag)) return false
   if (mode === 'chrome' && CHROME_BLOCK_TAGS.has(tag)) return false
   if (hasBlockChild(el, enterMode(el, mode))) return false
   if (INLINE_TAGS.has(tag)) return isDisplayInline(el)
@@ -318,7 +364,7 @@ export function hasNoTranslateAncestor(el: Element): boolean {
 function hasSkippedAncestor(el: Element): boolean {
   for (let cur: Element | null = el; cur; cur = parentThroughShadow(cur)) {
     if (isNoTranslate(cur)) return true
-    if (SKIP_TAGS.has(cur.tagName.toLowerCase())) return true
+    if (isSkippedTag(cur)) return true
     if (cur.classList.contains(RESULT_CLASS)) return true
     if (cur.hasAttribute(PROCESSED_ATTR)) return true
   }
@@ -339,7 +385,7 @@ function shouldSkip(el: Element, opts?: ExtractOptions): boolean {
       if (el.matches(s)) return true
     }
   }
-  if (SKIP_TAGS.has(el.tagName.toLowerCase())) return true
+  if (isSkippedTag(el)) return true
   if (isNoTranslate(el)) return true
   if ((el as HTMLElement).isContentEditable) return true
   if (el.closest(EDITOR_SELECTOR)) return true
@@ -364,7 +410,7 @@ function visibleTextOfChild(child: Node, skipSelectors?: string[], out?: Text[])
   }
   if (child.nodeType !== Node.ELEMENT_NODE) return ''
   const childEl = child as HTMLElement
-  if (SKIP_TAGS.has(childEl.tagName.toLowerCase())) return ''
+  if (isSkippedTag(childEl)) return ''
   if (childEl.classList.contains(RESULT_CLASS)) return ''
   if (isNoTranslate(childEl)) return ''
   if (childEl.isContentEditable) return ''
@@ -406,8 +452,8 @@ function visibleTextOfNodes(nodes: Node[], skipSelectors?: string[]): string {
   return text
 }
 
-function isBlockTag(tag: string): boolean {
-  return !INLINE_TAGS.has(tag) && !SKIP_TAGS.has(tag)
+function isBlockElement(el: Element, tag = el.tagName.toLowerCase()): boolean {
+  return !INLINE_TAGS.has(tag) && !isSkippedTag(el, tag)
 }
 
 const LIST_CONTAINER_TAGS = new Set(['ul', 'ol', 'dl'])
@@ -524,7 +570,7 @@ function isInlineLinkRun(el: Element, mode: ButtonMode): boolean {
 function isInlineBlockRow(el: Element): boolean {
   let count = 0
   for (const child of el.children) {
-    if (!isBlockTag(child.tagName.toLowerCase())) continue
+    if (!isBlockElement(child)) continue
     if (!isDisplayInline(child)) continue
     if (isHidden(child as HTMLElement)) continue
     if (++count >= 2) return true
@@ -841,7 +887,7 @@ function hasBlockChild(el: Element, mode: ButtonMode = 'off'): boolean {
   for (const child of el.children) {
     const tag = child.tagName.toLowerCase()
     if (mode === 'chrome' && CHROME_BLOCK_TAGS.has(tag)) return true
-    if (isBlockTag(tag)) {
+    if (isBlockElement(child, tag)) {
       if (tag.includes('-') && !child.textContent?.trim()) continue
       // A block-tag element with display:inline-* (e.g. Google's
       // overflow-x carousel uses an inline-block <div> wrapper above the
@@ -1181,12 +1227,15 @@ export function extractBlocks(root: Element = document.body, opts?: ExtractOptio
         ? 'chrome'
         : 'body'
   const outerDisplayCache = displayCache
+  const outerPreSkipCache = preSkipCache
   displayCache = new WeakMap()
+  preSkipCache = new WeakMap()
   try {
     walk(root, rootParentMode)
     if (root instanceof Element) walkShadow(root, enterMode(root, rootParentMode))
   } finally {
     displayCache = outerDisplayCache
+    preSkipCache = outerPreSkipCache
   }
 
   // WRITE PHASE — every DOM mutation happens here, after all layout reads, so
