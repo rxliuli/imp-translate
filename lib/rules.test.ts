@@ -894,8 +894,141 @@ describe('builtin rules.txt — GitHub runs in exclude mode', () => {
 
   it('skips the global header but not page-layout <header>s', () => {
     const { skipSelectors } = matchRulesForUrl(builtinRules, 'github.com', '/')
-    expect(skipSelectors).toEqual(expect.arrayContaining(['.GlobalNav', 'button']))
+    expect(skipSelectors).toEqual(expect.arrayContaining(['header[role="banner"]', '.GlobalNav', 'button']))
     expect(skipSelectors).not.toContain('header')
+
+    document.body.innerHTML = `
+      <header role="banner" class="HeaderMktg header-logged-out">
+        <a href="/login">Sign in</a>
+        <a href="/signup">Sign up</a>
+      </header>
+      <header data-component="SplitPageLayout.Header">
+        <div>Commit message header that should still translate.</div>
+      </header>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'Commit message header that should still translate.',
+    ])
+  })
+
+  it('skips code blob lines, file tree sidebar, sticky header, size banner, and commit metadata while keeping commit message translatable', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'github.com', '/org/repo/blob/main/src/app.ts')
+    document.body.innerHTML = `
+      <main>
+        <div id="repos-file-tree-sidebar">
+          <h2>Files</h2>
+          <div role="tree"><div role="treeitem">smoke.blood</div></div>
+        </div>
+        <div id="repos-split-pane-content">
+          <div data-testid="breadcrumbs-filename">/smoke.blood</div>
+          <div data-testid="latest-commit">
+            <div data-testid="author-avatar">kitlangton</div>
+            <div data-testid="latest-commit-html">refactor(ui): migrate remaining callers</div>
+          </div>
+          <div data-testid="latest-commit-details">
+            <a href="/org/repo/commit/2415b3b">2415b3b</a>
+            <relative-time>5 days ago</relative-time>
+          </div>
+          <div class="react-code-size-details-banner">
+            <div data-testid="blob-size">303 lines (279 loc) · 12.9 KB</div>
+          </div>
+          <div id="repos-sticky-header" class="react-blob-view-header-sticky">
+            <button type="button">Code</button>
+            <button type="button">Blame</button>
+            <div data-testid="blob-size">303 lines (279 loc) · 12.9 KB</div>
+          </div>
+          <div class="codeBlobWrapper__v-bhvc">
+            <div class="react-code-file-contents codeFileContents__8OkEdf">
+              <div class="react-line-numbers-no-virtualization">
+                <div class="react-line-number react-code-text">1</div>
+              </div>
+              <div class="react-code-lines codeLines__kMKxeW">
+                <div id="LC1" class="react-code-text react-file-line">/// Cross-platform native GUI showcase</div>
+                <div id="LC2" class="react-code-text react-file-line">pub const W: u64 = 640u64</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'refactor(ui): migrate remaining callers',
+    ])
+  })
+
+  it('skips blame code lines and blame gutter while translating rendered Markdown blob previews', () => {
+    const blameSkip = matchRulesForUrl(builtinRules, 'github.com', '/org/repo/blame/main/src/app.ts').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div class="codeBlobWrapper__v-bhvc">
+          <div class="virtualBlameWrapper__eESMn0">
+            <div class="blameSegmentWrapper__N8xYS8">
+              <div class="blameForRange__ZztvUL">Release 0.0.19</div>
+              <div class="lineCodePairs__eWZ-Y7">
+                <div class="react-code-text react-code-line-contents">
+                  <div id="LC1" class="react-file-line" data-testid="code-cell">/// Cross-platform native GUI showcase</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: blameSkip })).toEqual([])
+
+    const mdSkip = matchRulesForUrl(builtinRules, 'github.com', '/org/repo/blob/main/README.md').skipSelectors
+    document.body.innerHTML = `
+      <main>
+        <div id="repos-file-tree-sidebar"><h2>Files</h2></div>
+        <div class="react-code-size-details-banner"><div data-testid="blob-size">42 lines · 2.1 KB</div></div>
+        <div id="repos-sticky-header"><button type="button">Preview</button><button type="button">Code</button></div>
+        <section class="blobContentSection__g1-z7P blobContentSectionMarkdown__5cydiO">
+          <div class="markdownBlob__6s-Qd9">
+            <article class="markdown-body">
+              <h1>Project Overview</h1>
+              <p>An open-source browser extension for bilingual translation.</p>
+            </article>
+          </div>
+        </section>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors: mdSkip }).map((b) => b.text)).toEqual([
+      'Project Overview',
+      'An open-source browser extension for bilingual translation.',
+    ])
+  })
+
+  it('skips repo home file table, branch counters, and non-description sidebar items while translating About description and README', () => {
+    const { skipSelectors } = matchRulesForUrl(builtinRules, 'github.com', '/rxliuli/imp-translate')
+    document.body.innerHTML = `
+      <main>
+        <div id="repo-title-component">imp-translate</div>
+        <div class="Box_4__lMmroC">
+          <a href="/rxliuli/imp-translate/branches">1 Branch</a>
+          <a href="/rxliuli/imp-translate/tags">96 Tags</a>
+        </div>
+        <div data-testid="directory-content">
+          <table><tbody><tr><td>lib/rules.txt</td><td>update rules</td></tr></tbody></table>
+        </div>
+        <article class="markdown-body">
+          <p>README paragraph that should translate.</p>
+        </article>
+        <div class="sidebarSection__oqw6Y8">
+          <h2 class="sectionHeading__4n11uG">About</h2>
+          <p class="description__ej4leF">An open-source extension for bilingual translation.</p>
+          <div class="mt-2">GPL-3.0 license</div>
+          <div class="insights__9SON7y">23 stars</div>
+        </div>
+        <div class="sidebarSection__oqw6Y8">
+          <h2 class="sectionHeading__4n11uG">Languages</h2>
+          <ul class="languageList__0mbjU5"><li>TypeScript 90%</li></ul>
+        </div>
+      </main>
+    `
+    expect(extractBlocks(document.body, { skipSelectors }).map((b) => b.text)).toEqual([
+      'README paragraph that should translate.',
+      'An open-source extension for bilingual translation.',
+    ])
   })
 })
 

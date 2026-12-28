@@ -70,12 +70,15 @@ When adding or updating rules in `lib/rules.txt` for a website, walk **every sur
 
 ## GitHub (`github.com`)
 
-| Surface | URL | Notes |
-| --- | --- | --- |
-| Dashboard | `https://github.com/` | Skip `.dashboard-sidebar`, item metadata, classic feed repo links |
-| Repo home | `https://github.com/rxliuli/imp-translate` | Skip file table, latest commit box, sidebar stats; translate README & About description |
-| Issue / PR list & detail | `https://github.com/rxliuli/AppDowngrader/issues`, `https://github.com/nicepkg/gpt-runner/issues/39` | Skip ListView row metadata, `relative-time`, activity headers, metadata pane, comment composer |
-| Commit list & detail | `https://github.com/majd/ipatool/commits/main/`, `https://github.com/majd/ipatool/commit/3b02b4c55576562f2a55284cda9db9a4411d3067` | Skip diffs, file tree, commit SHA/author/branch/files-changed header; translate commit messages |
+| Surface | URL | Viewports | Interactive states / Notes |
+| --- | --- | --- | --- |
+| Dashboard | `https://github.com/` | Desktop | Skip `.dashboard-sidebar`, item metadata, classic feed repo links |
+| Repo home & directory tree | `https://github.com/rxliuli/imp-translate`, `https://github.com/rxliuli/imp-translate/tree/main/lib` | Desktop + Mobile `390×844` | Skip file table (`[data-testid="directory-content"]`), branch/tag counters, sidebar stats/releases/contributors/languages, file tree sidebar (`#repos-file-tree-sidebar`), author & commit SHA; translate README & About description (`p[class*="description__"]`) |
+| Code file (`/blob/`) | `https://github.com/rxliuli/imp-translate/blob/main/lib/dom.ts`, `https://github.com/anomalyco/blood/blob/334b7a6ceba4badaf1a3f38fdb7479b8a598c3cf/pkg/ui/examples/smoke.blood` | Desktop + Mobile `390×844` | Skip all code lines & line numbers (`.react-code-file-contents`, `.react-code-text`, `[class*="codeBlobWrapper__"]`), file tree sidebar + `Files` heading (`#repos-file-tree-sidebar`), sticky header (`#repos-sticky-header`), line/size banner (`.react-code-size-details-banner`), filename breadcrumb, author & commit SHA; commit message summary can translate |
+| Markdown file (`/blob/.../README.md`) | `https://github.com/rxliuli/imp-translate/blob/main/README.md` | Desktop | Verify Preview mode translates `.markdown-body` prose while skipping file tree/sticky header/size banner; toggle `Code` (`?plain=1`) and verify raw markdown code lines are skipped |
+| Blame view (`/blame/`) | `https://github.com/anomalyco/blood/blame/334b7a6ceba4badaf1a3f38fdb7479b8a598c3cf/pkg/ui/examples/smoke.blood` | Desktop | Skip code lines and blame gutter (`[class*="codeBlobWrapper__"]`, `.react-code-text`), file tree sidebar, sticky header |
+| Issue / PR list & detail | `https://github.com/anomalyco/blood/issues`, `https://github.com/nicepkg/gpt-runner/issues/39` | Desktop | Skip ListView row metadata, `relative-time`, activity headers, metadata pane, comment composer; translate issue titles, bodies, and comments |
+| Commit list & detail | `https://github.com/majd/ipatool/commits/main/`, `https://github.com/majd/ipatool/commit/3b02b4c55576562f2a55284cda9db9a4411d3067` | Desktop | Skip diffs (`table[data-diff-anchor]`), file tree, diff filenames, commit SHA/author/branch/files-changed header; translate commit messages |
 
 ---
 

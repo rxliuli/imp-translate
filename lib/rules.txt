@@ -532,7 +532,8 @@ old.reddit.com##.search-result-subreddit .search-result-header
 ! <header data-component="SplitPageLayout.Header"> that holds the commit
 ! message and the narrow-layout About, so a bare `header` is too wide.
 ! Primer buttons are often <a data-component="Button|LinkButton">.
-! https://github.com/nicepkg/gpt-runner/issues/39  (verified 2026-11-18)
+! https://github.com/nicepkg/gpt-runner/issues/39  (verified 2026-12-28)
+github.com##header[role="banner"]
 github.com##.GlobalNav
 github.com##.AppHeader
 github.com##button
@@ -541,14 +542,29 @@ github.com##[data-component="LinkButton"]
 github.com##.sr-only
 ! <relative-time> is a custom element, not <time>, so the walker's tag skip misses it.
 github.com##relative-time
+github.com##[data-testid="author-avatar"]
 ! Code: diffs (React table[data-diff-anchor], legacy .diff-table), the file
-! tree, diff file-name headers, and the blob viewer.
-! https://github.com/majd/ipatool/commit/3b02b4c55576562f2a55284cda9db9a4411d3067  (verified 2026-11-18)
+! tree, diff file-name headers, and the blob / blame code viewer. Markdown
+! blob previews render under .markdown-body outside codeBlobWrapper__ and
+! .react-code-file-contents, so rendered prose still translates while raw
+! Code (?plain=1) and Blame views are skipped.
+! https://github.com/majd/ipatool/commit/3b02b4c55576562f2a55284cda9db9a4411d3067  (verified 2026-12-28)
+! https://github.com/rxliuli/imp-translate/blob/main/lib/dom.ts  (verified 2026-12-28)
+! https://github.com/rxliuli/imp-translate/blob/main/README.md  (verified 2026-12-28)
+! https://github.com/anomalyco/blood/blame/334b7a6ceba4badaf1a3f38fdb7479b8a598c3cf/pkg/ui/examples/smoke.blood  (verified 2026-12-28)
 github.com##table[data-diff-anchor]
 github.com##.diff-table
 github.com##[role="tree"]
 github.com##[class*="file-name__"]
 github.com##.react-code-view
+github.com##.react-code-file-contents
+github.com##.react-code-text
+github.com##[class*="codeBlobWrapper__"]
+github.com###repos-file-tree-sidebar
+github.com###repos-sticky-header
+github.com##.react-code-size-details-banner
+github.com##[data-testid="breadcrumbs-filename"]
+github.com##[data-testid="latest-commit-details"]
 ! Commit detail header: "Commit <sha>" title, author + "committed" line,
 ! branch/PR refs and the "N files changed" summary. The commit message
 ! (commitMessageContainer__) stays.
@@ -559,20 +575,20 @@ github.com##[class*="commitFilesChangedContainer__"]
 ! ListView rows (issue/PR lists, commit history): keep only the title
 ! container; the rest of the row is repo#number, author, "committed",
 ! timestamps, SHA and actions.
-! https://github.com/majd/ipatool/commits/main/  (verified 2026-11-18)
-! https://github.com/rxliuli/AppDowngrader/issues  (verified 2026-11-18)
+! https://github.com/majd/ipatool/commits/main/  (verified 2026-12-28)
+! https://github.com/anomalyco/blood/issues  (verified 2026-12-28)
 github.com##[data-listview-component="items-list"] > li > :not([data-listview-item-title-container])
 github.com##.styled-input-container
 github.com##ul[aria-label^="Filter"]
-! Repo home: file table + latest-commit box, branch/tag counters, and every
+! Repo home & directory tree: file table, branch/tag counters, and every
 ! sidebar section child except the About description (Readme, license,
 ! stars, releases, languages, contributors).
-! https://github.com/rxliuli/imp-translate  (verified 2026-11-18)
+! https://github.com/rxliuli/imp-translate  (verified 2026-12-28)
+! https://github.com/rxliuli/imp-translate/tree/main/lib  (verified 2026-12-28)
 github.com###repo-title-component
-github.com##[class*="SidebarTemplateRepository-module_"]
-github.com##[class*="DirectoryContent-module_"]
-github.com##[class*="OverviewContent-module_"]:has(> a[href$="/branches"])
-github.com##[class*="SidebarSection-module_"] > :not([class*="_description"])
+github.com##[data-testid="directory-content"]
+github.com##div:has(> a[href$="/branches"])
+github.com##[class*="sidebarSection__"] > :not([class*="description__"])
 ! Issue/PR detail: state badge + sticky header, body/comment author headers,
 ! the comment composer and the metadata sidebar.
 ! https://github.com/nicepkg/gpt-runner/issues/39  (verified 2026-11-18)
