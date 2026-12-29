@@ -658,6 +658,147 @@ describe('Imp Credits translate', () => {
       'Text too long for one request (max 20,000 characters) — retry with less text',
     )
   })
+
+  it('aborts hanging interactive requests after 45s with a plain, link-free timeout error', async () => {
+    vi.useFakeTimers()
+    try {
+      let capturedSignal: AbortSignal | undefined
+      const fetchMock = vi.fn((_url: string | URL, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { translate, IMP_INTERACTIVE_TIMEOUT_MS } = await import('./translator')
+      const pending = translate(['Hello'], 'zh', impSettings)
+      const settled = pending.catch((err: Error) => err)
+
+      expect(capturedSignal).toBeInstanceOf(AbortSignal)
+      await vi.advanceTimersByTimeAsync(IMP_INTERACTIVE_TIMEOUT_MS - 1)
+      expect(capturedSignal!.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(capturedSignal!.aborted).toBe(true)
+
+      const err = await settled
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).message).toBe('Imp Credits request timed out — try again later')
+      expect((err as Error).message).not.toMatch(/http|\/buy|imp\.rxliuli\.com/)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts hanging batch requests after 90s instead of 45s', async () => {
+    vi.useFakeTimers()
+    try {
+      let capturedSignal: AbortSignal | undefined
+      const fetchMock = vi.fn((_url: string | URL, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const {
+        translate,
+        IMP_INTERACTIVE_TIMEOUT_MS,
+        IMP_BATCH_TIMEOUT_MS,
+      } = await import('./translator')
+      const pending = translate(['Hello'], 'zh', impSettings, { priority: 'batch' })
+      const settled = pending.catch((err: Error) => err)
+
+      await vi.advanceTimersByTimeAsync(IMP_INTERACTIVE_TIMEOUT_MS)
+      expect(capturedSignal!.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(IMP_BATCH_TIMEOUT_MS - IMP_INTERACTIVE_TIMEOUT_MS - 1)
+      expect(capturedSignal!.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(capturedSignal!.aborted).toBe(true)
+
+      const err = await settled
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).message).toBe('Imp Credits request timed out — try again later')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('covers response body reading (resp.json()) with the same timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      let capturedSignal: AbortSignal | undefined
+      const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined
+        return {
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(new DOMException('The operation was aborted.', 'AbortError'))
+              })
+            }),
+        }
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { translate, IMP_INTERACTIVE_TIMEOUT_MS } = await import('./translator')
+      const pending = translate(['Hello'], 'zh', impSettings)
+      const settled = pending.catch((err: Error) => err)
+
+      await vi.advanceTimersByTimeAsync(IMP_INTERACTIVE_TIMEOUT_MS)
+      expect(capturedSignal!.aborted).toBe(true)
+
+      const err = await settled
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).message).toBe('Imp Credits request timed out — try again later')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears timeout timers cleanly on normal, error, and invalid-JSON responses', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { translate } = await import('./translator')
+
+      fetchMock.mockResolvedValueOnce(mockImpResponse(['你好']))
+      const ok = await translate(['Hello'], 'zh', impSettings)
+      expect(ok.texts).toEqual(['你好'])
+      expect(vi.getTimerCount()).toBe(0)
+
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 502 })
+      await expect(translate(['Hello'], 'zh', impSettings)).rejects.toThrow(
+        'Imp Credits service error — try again later',
+      )
+      expect(vi.getTimerCount()).toBe(0)
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('Unexpected token')
+        },
+      })
+      await expect(translate(['Hello'], 'zh', impSettings)).rejects.toThrow(/mismatched number/)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('segment translation', () => {
