@@ -580,6 +580,19 @@ async function translateOpenAI(
 }
 
 /**
+ * Client-side timeouts for Imp Credits translate requests, covering both
+ * `fetch()` and response body reading (`resp.json()`):
+ * - Interactive (`priority !== 'batch'`): 45s gives enough headroom for the
+ *   server's 20s primary upstream timeout + Gemini fallback without cutting
+ *   off a recovering request.
+ * - Batch (`priority === 'batch'`, e.g. file translation): 90s.
+ */
+export const IMP_INTERACTIVE_TIMEOUT_MS = 45_000
+export const IMP_BATCH_TIMEOUT_MS = 90_000
+
+const IMP_TIMEOUT_ERROR = 'Imp Credits request timed out — try again later'
+
+/**
  * Calls the Imp Credits metered translate endpoint (`POST {baseUrl}/translate`,
  * where `baseUrl` ends in `/api/v1`). The server owns the prompt, model
  * selection, chunking, and 1:1 cardinality — the client never sends a model.
@@ -600,28 +613,52 @@ async function translateImp(
   if (!imp?.apiKey) throw new Error('Connect your Imp account in the extension settings')
   if (!imp.baseUrl) throw new Error('Imp base URL is not configured')
 
-  const resp = await fetch(`${imp.baseUrl.replace(/\/+$/, '')}/translate`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${imp.apiKey}`,
-    },
-    body: JSON.stringify({
-      to: targetLang,
-      from: 'auto',
-      texts,
-      ...(options.priority ? { priority: options.priority } : {}),
-    }),
-  })
+  const timeoutMs =
+    options.priority === 'batch' ? IMP_BATCH_TIMEOUT_MS : IMP_INTERACTIVE_TIMEOUT_MS
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
 
-  if (!resp.ok) {
-    throw new Error(impError(resp.status))
+  let data: { texts?: unknown; from?: unknown } | null
+  try {
+    const resp = await fetch(`${imp.baseUrl.replace(/\/+$/, '')}/translate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${imp.apiKey}`,
+      },
+      body: JSON.stringify({
+        to: targetLang,
+        from: 'auto',
+        texts,
+        ...(options.priority ? { priority: options.priority } : {}),
+      }),
+      signal: controller.signal,
+    })
+
+    if (!resp.ok) {
+      throw new Error(impError(resp.status))
+    }
+
+    data = (await resp.json().catch((err) => {
+      if (timedOut) throw err
+      return null
+    })) as {
+      texts?: unknown
+      from?: unknown
+    } | null
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(IMP_TIMEOUT_ERROR)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
   }
 
-  const data = (await resp.json().catch(() => null)) as {
-    texts?: unknown
-    from?: unknown
-  } | null
   const result = data?.texts
   if (!Array.isArray(result) || result.length !== texts.length) {
     throw new Error('Imp Credits returned a mismatched number of translations')
